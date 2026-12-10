@@ -413,7 +413,8 @@ void esp_hspi_dsr(struct esp_spi_ctrl *sctrl)
 {
 	struct esp_hspi_glue *glue;
 	struct esp_pub *epub;
-	int guard = 16;
+	int guard = 4;
+	u32 last_pending = 0;
 
 	if (!sctrl || !sctrl->epub || sctrl->epub->wait_reset)
 		return;
@@ -447,6 +448,11 @@ void esp_hspi_dsr(struct esp_spi_ctrl *sctrl)
 			sctrl->slc_regs.intr_raw = epub->sip ? epub->sip->to_host_seq : 0;
 			/* esp_dsr -> sip_rx calls esp_common_read() then sif_unlock_bus() */
 			esp_dsr(epub);
+			if (pending == last_pending) {
+				msleep(20);
+				break;
+			}
+			last_pending = pending;
 		} else {
 			sif_unlock_bus(epub);
 			break;
