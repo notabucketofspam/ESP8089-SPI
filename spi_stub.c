@@ -104,18 +104,24 @@ MODULE_PARM_DESC(esp_cs0_pin, "SPI chip select zero");
 
 #ifdef REGISTER_SPI_BOARD_INFO
 
-#define MAX_SPEED_HZ (20*MHz)
+#define MAX_SPEED_HZ (1000000)
 
 static struct spi_controller *master;
 static struct spi_device *spi;
+static struct gpio_desc *esp_cs0_desc;
+static int esp_cs0_gpio = -1;
+static bool esp_cs0_owned;
+static bool esp_cs0_dir_set;
+
+static struct gpio_desc *esp_request_gpio_desc(int bcm_pin, const char *label, int *out_gpio);
 
 static struct spi_board_info esp_board_spi_devices[] = {
   {
     .modalias = "ESP8089_0",
-    .max_speed_hz = MAX_SPEED_HZ,
+    .max_speed_hz = 1000000,
     .bus_num = 1,
     .chip_select = 0,
-    .mode = 0,
+    .mode = SPI_MODE_2,
   },
 };
 
@@ -149,12 +155,74 @@ void sif_platform_register_board_info(void) {
   //spi_register_board_info(esp_board_spi_devices, ARRAY_SIZE(esp_board_spi_devices));
 }
 
+static struct gpio_desc *esp_ensure_cs0_desc(struct spi_controller *ctlr) {
+  struct spi_controller *found = NULL;
+
+  if (esp_cs0_desc)
+    return esp_cs0_desc;
+
+  if (!ctlr) {
+    found = esp_spi_find_controller();
+    ctlr = found;
+  }
+
+  if (ctlr && ctlr->cs_gpiods && ctlr->cs_gpiods[0]) {
+    esp_cs0_desc = ctlr->cs_gpiods[0];
+    esp_cs0_owned = false;
+    esp_cs0_dir_set = false;
+  } else if (esp_cs0_pin >= 0) {
+    struct gpio_desc *d = esp_request_gpio_desc(esp_cs0_pin, "esp_cs0_pin", &esp_cs0_gpio);
+    if (!IS_ERR(d)) {
+      esp_cs0_desc = d;
+      esp_cs0_owned = true;
+      esp_cs0_dir_set = false;
+    }
+  }
+
+  if (found)
+    put_device(&found->dev);
+
+  return esp_cs0_desc;
+}
+
+static void sif_platform_cs0_set(int high) {
+  struct gpio_desc *d = esp_ensure_cs0_desc(master);
+  if (!d)
+    return;
+  if (!esp_cs0_dir_set) {
+    gpiod_direction_output_raw(d, high ? 1 : 0);
+    esp_cs0_dir_set = true;
+  } else {
+    gpiod_set_raw_value(d, high ? 1 : 0);
+  }
+}
+
+static void sif_platform_cs0_release(void) {
+  if (esp_cs0_desc) {
+    gpiod_direction_output_raw(esp_cs0_desc, 0);
+    if (esp_cs0_owned && esp_cs0_gpio >= 0) {
+      gpio_free(esp_cs0_gpio);
+      esp_cs0_gpio = -1;
+      esp_cs0_owned = false;
+    }
+    esp_cs0_desc = NULL;
+    esp_cs0_dir_set = false;
+  }
+}
+
 struct spi_device* sif_platform_new_device(void) {
   master = esp_spi_find_controller();
   if(!master) {
     printk("esp8089_spi: FAILED to find master\n");
     return NULL;
   }
+#ifdef CONFIG_ESP_HSPI_SLAVE
+  esp_board_spi_devices[0].mode = SPI_MODE_2;
+  printk("esp8089_spi: spi%u mode_bits=0x%x chosen mode=0x%x\n",
+         esp_board_spi_devices[0].bus_num, master->mode_bits,
+         esp_board_spi_devices[0].mode);
+#endif
+  esp_ensure_cs0_desc(master);
   spi = spi_new_device( master, esp_board_spi_devices );
   put_device(&master->dev);
   if(!spi) {
@@ -167,8 +235,12 @@ struct spi_device* sif_platform_new_device(void) {
     spi = NULL;
     return NULL;
   }
+
   return spi;
 }
+#else
+static void sif_platform_cs0_set(int high) { (void)high; }
+static void sif_platform_cs0_release(void) { }
 #endif
 
 /* *** *** Interrupt *** *** */
@@ -277,7 +349,6 @@ int sif_platform_irq_init(void) {
 	esp_interrupt_irq = ret;
 
 	sif_platform_irq_clear();
-	sif_platform_irq_mask(1);
 
 	udelay(1);
 
@@ -353,17 +424,27 @@ static void esp_pulse_reset_target(bool pre_delay) {
   struct gpio_desc *desc;
   int gpio = -1;
 
-  desc = esp_request_gpio_desc(esp_reset_gpio, "esp_reset_gpio", &gpio);
-  if (IS_ERR(desc))
+  sif_platform_cs0_set(0);
+  if (esp_reset_gpio < 0) {
+    sif_platform_cs0_set(1);
     return;
+  }
+
+  desc = esp_request_gpio_desc(esp_reset_gpio, "esp_reset_gpio", &gpio);
+  if (IS_ERR(desc)) {
+    sif_platform_cs0_set(1);
+    return;
+  }
 
   if (pre_delay)
-    mdelay(200);
+    msleep(20);
+  sif_platform_cs0_set(0);
   gpiod_direction_output_raw(desc, 0);
-  mdelay(200);
+  msleep(20);
   gpiod_direction_output_raw(desc, 1);
-  mdelay(200);
   gpio_free(gpio);
+  msleep(100);
+  sif_platform_cs0_set(1);
 }
 
 void sif_platform_reset_target(void) {
@@ -374,11 +455,15 @@ void sif_platform_target_poweroff(void) {
   struct gpio_desc *desc;
   int gpio = -1;
 
-  desc = esp_request_gpio_desc(esp_reset_gpio, "esp_reset_gpio", &gpio);
-  if (!IS_ERR(desc)) {
-    gpiod_direction_output_raw(desc, 0);
-    gpio_free(gpio);
+  if (esp_reset_gpio >= 0) {
+    desc = esp_request_gpio_desc(esp_reset_gpio, "esp_reset_gpio", &gpio);
+    if (!IS_ERR(desc)) {
+      /* Never leave RST clamped LOW: idle HIGH so D1 Mini onboard pull-up/state stays released */
+      gpiod_direction_output_raw(desc, 1);
+      gpio_free(gpio);
+    }
   }
+  sif_platform_cs0_set(0);
 }
 
 void sif_platform_target_poweron(void) {
