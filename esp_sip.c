@@ -2169,6 +2169,7 @@ sip_alloc_ctrl_skbuf(struct esp_sip *sip, u16 len, u32 cid) {
         struct ieee80211_tx_info *ti = NULL;
         struct sk_buff *skb = NULL;
 
+        if (sip->tx_blksz == 0) sip->tx_blksz = 512;
         ESSERT(len <= sip->tx_blksz);
 
         /* no need to reserve space for net stack */
@@ -2374,7 +2375,7 @@ sip_cmd_enqueue(struct esp_sip *sip, struct sk_buff *skb, int prior)
         	skb_queue_tail(&sip->epub->txq, skb);
 
 #if LINUX_VERSION_CODE >= KERNEL_VERSION(2, 6, 32)
-        if(sif_get_ate_config() == 0){
+        if(sif_get_ate_config() == 0 && atomic_read(&sip->state) == SIP_RUN){
             ieee80211_queue_work(sip->epub->hw, &sip->epub->tx_work);
         } else {
             queue_work(sip->epub->esp_wkq, &sip->epub->tx_work);

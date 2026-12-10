@@ -257,8 +257,21 @@ static int hspi_read_chunk64_locked(struct esp_hspi_glue *glue, u8 *dst, size_t 
 	spi_message_init(&msg);
 	spi_message_add_tail(&xfer, &msg);
 	ret = hspi_sync_locked(glue, &msg);
-	if (ret == 0 && copy_len > 0)
+	if (ret == 0 && copy_len > 0) {
+		static int w_logs = 0;
+		if (w_logs < 6) {
+			w_logs++;
+			printk(KERN_INFO "esp8089_spi: W8..W13[%d] hb=0x%08x slave=0x%08x dport=0x%08x ie=0x%08x ps=0x%08x vb=0x%08x\n",
+			       w_logs,
+			       hspi_le32_dec(glue->rx_chunk + 2 + 32),
+			       hspi_le32_dec(glue->rx_chunk + 2 + 36),
+			       hspi_le32_dec(glue->rx_chunk + 2 + 40),
+			       hspi_le32_dec(glue->rx_chunk + 2 + 44),
+			       hspi_le32_dec(glue->rx_chunk + 2 + 48),
+			       hspi_le32_dec(glue->rx_chunk + 2 + 52));
+		}
 		memcpy(dst, glue->rx_chunk + 2, min_t(size_t, copy_len, HSPI_CHUNK_BYTES));
+	}
 	return ret;
 }
 
