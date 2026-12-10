@@ -53,7 +53,7 @@
 #define HSPI_MAGIC_READY        0xA5
 
 #define HSPI_STATUS_MAGIC(s)    (((s) >> 24) & 0xffU)
-#define HSPI_STATUS_CREDITS(s)  (((s) >> 16) & 0xffU)
+#define HSPI_STATUS_CREDITS(s)  (((s) >> 16) & 0x0fU)
 #define HSPI_STATUS_TX_LEN(s)   ((s) & 0xffffU)
 
 struct esp_hspi_glue {
@@ -300,6 +300,13 @@ static int hspi_send_one_pkt_locked(struct esp_hspi_glue *glue, const u8 *pkt, u
 	u32 off = 0;
 	int ret;
 
+	{
+		static int wr_log_cnt = 0;
+		if (wr_log_cnt < 15) {
+			printk(KERN_INFO "esp8089_spi: TX[%d] len=%u hdr=%16ph\n",
+			       ++wr_log_cnt, len, pkt);
+		}
+	}
 	ret = hspi_wait_rx_credit_locked(glue, 400);
 	if (ret)
 		return ret;
