@@ -321,8 +321,9 @@ static int hspi_send_one_pkt_locked(struct esp_hspi_glue *glue, const u8 *pkt, u
 				break;
 			usleep_range(200, 500);
 		}
-		printk(KERN_INFO "esp8089_spi: WR_BUF off=%u chunk=%u/%u ack=%u->%u (%d)%s\n",
-		       off, chunk, len, pre_ack, HSPI_STATUS_RX_ACK(post_st), w, off == 0 ? " (hdr)" : "");
+		if (w >= 40)
+			printk(KERN_WARNING "esp8089_spi: WR_BUF off=%u chunk=%u/%u ack=%u->%u (%d)\n",
+			       off, chunk, len, pre_ack, HSPI_STATUS_RX_ACK(post_st), w);
 		off += chunk;
 		if (off < len)
 			udelay(15);
@@ -499,11 +500,20 @@ int sif_spi_read_nosync(struct esp_pub *epub, unsigned char *buf, int len,
 		ret = hspi_read_chunk64_locked(glue, buf + off, chunk);
 		if (ret)
 			return ret;
-		off += chunk;
-		if (off < len)
-			udelay(15);
+		{
+			u32 prev_rem = (u32)(len - off);
+			u32 post_st = 0;
+			int w;
+			off += chunk;
+			for (w = 0; w < 40; w++) {
+				if (hspi_read_status_locked(glue, &post_st) == 0 &&
+				    HSPI_STATUS_MAGIC(post_st) == HSPI_MAGIC_READY &&
+				    HSPI_STATUS_TX_LEN(post_st) != prev_rem)
+					break;
+				usleep_range(80, 180);
+			}
+		}
 	}
-	printk(KERN_INFO "esp8089_spi: hspi_rx len=%d hdr=%12ph\n", len, buf);
 	return 0;
 }
 
@@ -533,6 +543,8 @@ int sif_spi_write_nosync(struct esp_pub *epub, unsigned char *buf, int len, int 
 		u32 pkt_len = hdr->len;
 		int ret;
 
+		if (pkt_len == 0)
+			break;
 		if (pkt_len < 12 || pkt_len > HSPI_MAX_PKT_BYTES ||
 		    (u32)off + pkt_len > (u32)len) {
 			esp_dbg(ESP_DBG_ERROR,
@@ -543,7 +555,11 @@ int sif_spi_write_nosync(struct esp_pub *epub, unsigned char *buf, int len, int 
 		ret = hspi_send_one_pkt_locked(glue, buf + off, pkt_len);
 		if (ret)
 			return ret;
-		off += pkt_len;
+		{
+			u32 step = (epub->sip && epub->sip->tx_blksz) ?
+				   roundup(pkt_len, epub->sip->tx_blksz) : pkt_len;
+			off += step;
+		}
 	}
 	return 0;
 }
@@ -819,11 +835,12 @@ static void esp_spi_remove(struct spi_device *spi)
 
 	if (sctrl->epub) {
 		if (sctrl->epub->sip) {
-			atomic_set(&sctrl->epub->sip->state, SIP_STOP);
 			sif_disable_irq(sctrl->epub);
 			sip_detach(sctrl->epub->sip);
 			sctrl->epub->sip = NULL;
 		}
+		if (test_and_clear_bit(ESP_WL_FLAG_HW_REGISTERED, &sctrl->epub->wl.flags))
+			ieee80211_unregister_hw(sctrl->epub->hw);
 		esp_pub_dealloc_mac80211(sctrl->epub);
 	}
 

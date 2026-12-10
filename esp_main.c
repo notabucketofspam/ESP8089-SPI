@@ -142,7 +142,6 @@ int esp_pub_init_all(struct esp_pub *epub)
 	{
 		extern void esp_hspi_debug_status(struct esp_pub *epub, const char *tag);
 		ret = sip_poll_bootup_event(epub->sip);
-		esp_hspi_debug_status(epub, "after_poll_bootup");
 	}
 #else
 	if(epub->sdio_state == ESP_SDIO_STATE_SECOND_INIT || sif_get_ate_config() == 1){

@@ -2265,6 +2265,7 @@ sip_poll_bootup_event(struct esp_sip *sip)
 		return -ETIMEDOUT;
 	}	
 
+	atomic_set(&sip->state, SIP_RUN);
 	if(sif_get_ate_config() == 0){
 		ret = esp_register_mac80211(sip->epub);
 	}
