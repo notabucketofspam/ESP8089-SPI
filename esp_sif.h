@@ -242,6 +242,10 @@ void sif_platform_irq_deinit(void);
 int sif_spi_write_bytes(struct spi_device *spi, unsigned int addr,unsigned char *dst, int count, int check_idle);
 int sif_spi_read_bytes(struct spi_device *spi, unsigned int addr,unsigned char *dst, int count, int check_idle);
 struct esp_spi_resp *sif_get_spi_resp(void);
+#ifdef CONFIG_ESP_HSPI_SLAVE
+int esp_hspi_wait_ready(struct esp_pub *epub);
+void esp_hspi_dsr(struct esp_spi_ctrl *sctrl);
+#endif
 #endif
 
 int esp_common_read(struct esp_pub *epub, u8 *buf, u32 len, int sync, bool noround);

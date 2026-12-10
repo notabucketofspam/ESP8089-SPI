@@ -88,7 +88,15 @@ ifdef TEST_MODE
 ccflags-y += -DTEST_MODE
 endif
 
-OBJS = esp_debug.o sdio_sif_esp.o spi_sif_esp.o esp_io.o \
+HSPI_SLAVE ?= 0
+ifeq ($(HSPI_SLAVE),1)
+ccflags-y += -DCONFIG_ESP_HSPI_SLAVE
+SIF_OBJ := hspi_sif_esp.o
+else
+SIF_OBJ := spi_sif_esp.o
+endif
+
+OBJS = esp_debug.o sdio_sif_esp.o $(SIF_OBJ) esp_io.o \
 	esp_file.o esp_main.o esp_sip.o esp_ext.o esp_ctrl.o \
 	esp_mac80211.o esp_utils.o esp_pm.o testmode.o
 

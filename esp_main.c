@@ -138,6 +138,9 @@ int esp_pub_init_all(struct esp_pub *epub)
 	epub->wait_reset = 0;
 	sif_enable_irq(epub);
 	
+#ifdef CONFIG_ESP_HSPI_SLAVE
+	ret = sip_poll_bootup_event(epub->sip);
+#else
 	if(epub->sdio_state == ESP_SDIO_STATE_SECOND_INIT || sif_get_ate_config() == 1){
 		ret = sip_poll_bootup_event(epub->sip);
 	} else {
@@ -149,6 +152,7 @@ int esp_pub_init_all(struct esp_pub *epub)
         }
 		
 	}
+#endif
 
 	gl_bootup_cplx = NULL;
 
@@ -184,6 +188,10 @@ struct esp_fw_blk_hdr {
 #ifndef FPGA_DEBUG
 static int esp_download_fw(struct esp_pub * epub)
 {
+#ifdef CONFIG_ESP_HSPI_SLAVE
+        printk("esp8089_spi: %s skipped (CONFIG_ESP_HSPI_SLAVE)\n", __func__);
+        return esp_hspi_wait_ready(epub);
+#else
 #ifndef HAS_FW
         const struct firmware *fw_entry;
 #endif /* !HAS_FW */
@@ -270,6 +278,7 @@ _err:
 #endif /* !HAS_FW */
 
         return ret;
+#endif /* CONFIG_ESP_HSPI_SLAVE */
 
 }
 #endif /* !FPGA_DEBUG */
