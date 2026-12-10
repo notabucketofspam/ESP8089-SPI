@@ -34,6 +34,8 @@
 
 #include "esp_pub.h"
 #include "esp_sif.h"
+static unsigned int esp_spi_speed = 4000000;
+module_param(esp_spi_speed, uint, 0444);
 #include "esp_sip.h"
 #include "esp_ctrl.h"
 #include "esp_debug.h"
@@ -132,9 +134,9 @@ static int esp_hspi_sif_init(struct spi_device *spi, struct esp_pub *epub, struc
 
 		spi->mode &= ~SPI_CS_HIGH;
 		spi->mode = SPI_MODE_2;
-		spi->max_speed_hz = 1000000;
+		spi->max_speed_hz = esp_spi_speed;
 		setup_ret = spi_setup(spi);
-		printk("esp8089_spi: spi_setup(SPI_MODE_2, 1MHz) ret=%d mode=0x%x max_speed_hz=%u cs_gpiod_active_low=%d\n",
+		printk("esp8089_spi: spi_setup(SPI_MODE_2) ret=%d mode=0x%x max_speed_hz=%u cs_gpiod_active_low=%d\n",
 		       setup_ret, spi->mode, spi->max_speed_hz,
 		       spi_get_csgpiod(spi, 0) ? gpiod_is_active_low(spi_get_csgpiod(spi, 0)) : -1);
 	}
@@ -469,11 +471,7 @@ void esp_hspi_dsr(struct esp_spi_ctrl *sctrl)
 			sctrl->slc_regs.intr_raw = epub->sip ? epub->sip->to_host_seq : 0;
 			/* esp_dsr -> sip_rx calls esp_common_read() then sif_unlock_bus() */
 			esp_dsr(epub);
-			if (pending == last_pending) {
-				msleep(20);
-				break;
-			}
-			last_pending = pending;
+			(void)last_pending;
 		} else {
 			sif_unlock_bus(epub);
 			break;

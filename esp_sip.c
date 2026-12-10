@@ -386,6 +386,7 @@ static bool sip_rx_pkt_process(struct esp_sip * sip, struct sk_buff *skb)
 		
 		hdr = (struct sip_hdr *)bufptr;
 		if (hdr->len <= 0) {
+			printk("ESSERT391: skb_len=%u remains=%d off=%ld first16=%16ph\n", skb->len, remains_len, (long)(bufptr - skb->data), skb->data);
 			sip_recalc_credit_claim(sip, 0);
 			show_buf((u8 *)hdr, 512);
 			ESSERT(0);
