@@ -260,18 +260,6 @@ static int hspi_read_chunk64_locked(struct esp_hspi_glue *glue, u8 *dst, size_t 
 	spi_message_add_tail(&xfer, &msg);
 	ret = hspi_sync_locked(glue, &msg);
 	if (ret == 0 && copy_len > 0) {
-		static int w_logs = 0;
-		if (w_logs < 6) {
-			w_logs++;
-			printk(KERN_INFO "esp8089_spi: W8..W13[%d] hb=0x%08x slave=0x%08x dport=0x%08x ie=0x%08x ps=0x%08x vb=0x%08x\n",
-			       w_logs,
-			       hspi_le32_dec(glue->rx_chunk + 2 + 32),
-			       hspi_le32_dec(glue->rx_chunk + 2 + 36),
-			       hspi_le32_dec(glue->rx_chunk + 2 + 40),
-			       hspi_le32_dec(glue->rx_chunk + 2 + 44),
-			       hspi_le32_dec(glue->rx_chunk + 2 + 48),
-			       hspi_le32_dec(glue->rx_chunk + 2 + 52));
-		}
 		memcpy(dst, glue->rx_chunk + 2, min_t(size_t, copy_len, HSPI_CHUNK_BYTES));
 	}
 	return ret;
@@ -324,13 +312,13 @@ static int hspi_send_one_pkt_locked(struct esp_hspi_glue *glue, const u8 *pkt, u
 		ret = hspi_write_chunk64_locked(glue, pkt + off, chunk);
 		if (ret)
 			return ret;
-		for (w = 0; w < 40; w++) {
+		for (w = 0; w < 250; w++) {
 			if (hspi_read_status_locked(glue, &post_st) == 0 &&
 			    HSPI_STATUS_RX_ACK(post_st) != pre_ack)
 				break;
-			usleep_range(200, 500);
+			usleep_range(50, 120);
 		}
-		if (w >= 40)
+		if (w >= 250)
 			printk(KERN_WARNING "esp8089_spi: WR_BUF off=%u chunk=%u/%u ack=%u->%u (%d)\n",
 			       off, chunk, len, pre_ack, HSPI_STATUS_RX_ACK(post_st), w);
 		off += chunk;
@@ -502,20 +490,34 @@ int sif_spi_read_nosync(struct esp_pub *epub, unsigned char *buf, int len,
 	while (off < len) {
 		int chunk = min(HSPI_CHUNK_BYTES, len - off);
 
+		u32 pre_st = 0;
+		if (off == 0)
+			hspi_read_status_locked(glue, &pre_st);
 		ret = hspi_read_chunk64_locked(glue, buf + off, chunk);
 		if (ret)
 			return ret;
+		if (off == 0 && (buf[0] | buf[1] | buf[2] | buf[3]) == 0) {
+			u32 zst = 0;
+			hspi_read_status_locked(glue, &zst);
+			printk(KERN_WARNING "esp8089_spi: ZERO RD_BUF len=%d pre_st=0x%08x zst=0x%08x rx=%8ph\n",
+			       len, pre_st, zst, glue->rx_chunk);
+		}
 		{
 			u32 prev_rem = (u32)(len - off);
 			u32 post_st = 0;
 			int w;
 			off += chunk;
-			for (w = 0; w < 40; w++) {
+			for (w = 0; w < 250; w++) {
 				if (hspi_read_status_locked(glue, &post_st) == 0 &&
 				    HSPI_STATUS_MAGIC(post_st) == HSPI_MAGIC_READY &&
 				    HSPI_STATUS_TX_LEN(post_st) != prev_rem)
 					break;
-				usleep_range(80, 180);
+				usleep_range(50, 120);
+			}
+			if (w >= 250) {
+				printk(KERN_WARNING "esp8089_spi: RD_BUF timeout off=%d/%d prev_rem=%u post_st=0x%08x\n",
+				       off, len, prev_rem, post_st);
+				return -ETIMEDOUT;
 			}
 		}
 	}

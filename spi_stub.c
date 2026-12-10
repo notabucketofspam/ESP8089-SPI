@@ -197,7 +197,7 @@ static void sif_platform_cs0_set(int high) {
   }
 }
 
-static void sif_platform_cs0_release(void) {
+static __maybe_unused void sif_platform_cs0_release(void) {
   if (esp_cs0_desc) {
     gpiod_direction_output_raw(esp_cs0_desc, 0);
     if (esp_cs0_owned && esp_cs0_gpio >= 0) {

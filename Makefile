@@ -1,5 +1,8 @@
 MODNAME = esp8089-spi
 
+HSPI_SLAVE ?= 1
+export HSPI_SLAVE
+
 # Crystal frequency in MHz: 26 (ESP8266 default) or 40 (some ESP8089 boards)
 XTAL ?= 26
 export XTAL
