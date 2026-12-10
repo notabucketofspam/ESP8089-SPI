@@ -139,8 +139,17 @@ int esp_pub_init_all(struct esp_pub *epub)
 	sif_enable_irq(epub);
 	
 #ifdef CONFIG_ESP_HSPI_SLAVE
-	sip_send_chip_init(epub->sip);
-	ret = sip_poll_bootup_event(epub->sip);
+	{
+		extern void esp_hspi_debug_status(struct esp_pub *epub, const char *tag);
+		esp_hspi_debug_status(epub, "before_chip_init");
+		atomic_set(&epub->sip->state, SIP_SEND_INIT);
+		atomic_set(&epub->sip->tx_credits, 1);
+		sip_send_chip_init(epub->sip);
+		atomic_set(&epub->sip->state, SIP_WAIT_BOOTUP);
+		esp_hspi_debug_status(epub, "after_chip_init");
+		ret = sip_poll_bootup_event(epub->sip);
+		esp_hspi_debug_status(epub, "after_poll_bootup");
+	}
 #else
 	if(epub->sdio_state == ESP_SDIO_STATE_SECOND_INIT || sif_get_ate_config() == 1){
 		ret = sip_poll_bootup_event(epub->sip);

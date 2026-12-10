@@ -43,7 +43,7 @@
 #include "esp_ext.h"
 #endif
 
-#define HSPI_CMD_RD_STATUS      0x01
+#define HSPI_CMD_RD_STATUS      0x04
 #define HSPI_CMD_WR_BUF         0x02
 #define HSPI_CMD_RD_BUF         0x03
 #define HSPI_CMD_WR_STATUS      0x04
@@ -280,6 +280,8 @@ static int hspi_wait_rx_credit_locked(struct esp_hspi_glue *glue, int max_polls)
 	return -ETIMEDOUT;
 }
 
+#define HSPI_STATUS_RX_ACK(st) (((st) >> 20) & 0x0fU)
+
 static int hspi_send_one_pkt_locked(struct esp_hspi_glue *glue, const u8 *pkt, u32 len)
 {
 	u32 off = 0;
@@ -292,9 +294,22 @@ static int hspi_send_one_pkt_locked(struct esp_hspi_glue *glue, const u8 *pkt, u
 	while (off < len) {
 		u32 chunk = min_t(u32, HSPI_CHUNK_BYTES, len - off);
 
+		u32 pre_st = 0, post_st = 0;
+		u8 pre_ack = 0;
+		int w;
+		hspi_read_status_locked(glue, &pre_st);
+		pre_ack = HSPI_STATUS_RX_ACK(pre_st);
 		ret = hspi_write_chunk64_locked(glue, pkt + off, chunk);
 		if (ret)
 			return ret;
+		for (w = 0; w < 40; w++) {
+			if (hspi_read_status_locked(glue, &post_st) == 0 &&
+			    HSPI_STATUS_RX_ACK(post_st) != pre_ack)
+				break;
+			usleep_range(200, 500);
+		}
+		printk(KERN_INFO "esp8089_spi: WR_BUF off=%u chunk=%u/%u ack=%u->%u (%d)%s\n",
+		       off, chunk, len, pre_ack, HSPI_STATUS_RX_ACK(post_st), w, off == 0 ? " (hdr)" : "");
 		off += chunk;
 		if (off < len)
 			udelay(15);
@@ -314,6 +329,33 @@ static int esp_hspi_read_irq_pin(void)
 		return -ENODEV;
 	return gpiod_get_raw_value(d);
 }
+
+
+void esp_hspi_debug_status(struct esp_pub *epub, const char *tag)
+{
+	struct esp_hspi_glue *glue = hspi_glue_from_epub(epub);
+	u32 st = 0;
+	int ret;
+
+	if (!glue)
+		return;
+	sif_lock_bus(epub);
+	ret = hspi_read_status_locked(glue, &st);
+	u8 hb_buf[64] = { 0 };
+	int hb_ret = -1;
+	if (strcmp(tag, "before_chip_init") == 0 || strcmp(tag, "after_poll_bootup") == 0) {
+		hb_ret = hspi_read_chunk64_locked(glue, hb_buf, sizeof(hb_buf));
+	}
+	sif_unlock_bus(epub);
+	printk(KERN_INFO "esp8089_spi: RD_STATUS[%s] ret=%d st=0x%08x rx=%6ph magic=0x%02x cred=%u tx_len=%u irq_pin=%d\n",
+	       tag, ret, st, glue->sta_rx, HSPI_STATUS_MAGIC(st),
+	       HSPI_STATUS_CREDITS(st), HSPI_STATUS_TX_LEN(st), esp_hspi_read_irq_pin());
+	if (hb_ret == 0)
+		printk(KERN_INFO "esp8089_spi: HB_W8..W12 hb=0x%08x ie=0x%08x ps=0x%08x dport=0x%08x slave=0x%08x\n",
+		       hspi_le32_dec(&hb_buf[32]), hspi_le32_dec(&hb_buf[36]),
+		       hspi_le32_dec(&hb_buf[40]), hspi_le32_dec(&hb_buf[44]),
+		       hspi_le32_dec(&hb_buf[48]));
+	}
 
 /* Called by esp_download_fw() when CONFIG_ESP_HSPI_SLAVE is enabled */
 int esp_hspi_wait_ready(struct esp_pub *epub)
@@ -387,11 +429,17 @@ void esp_hspi_dsr(struct esp_spi_ctrl *sctrl)
 		u32 st = 0;
 		u32 pending;
 		int ret;
+		static int dsr_logs = 0;
 
 		sif_lock_bus(epub);
 		ret = hspi_read_status_locked(glue, &st);
 		pending = (ret == 0 && HSPI_STATUS_MAGIC(st) == HSPI_MAGIC_READY)
 			? HSPI_STATUS_TX_LEN(st) : 0;
+		if (dsr_logs < 10) {
+			dsr_logs++;
+			printk(KERN_INFO "esp8089_spi: esp_hspi_dsr[%d] ret=%d st=0x%08x pending=%u irq_pin=%d\n",
+			       dsr_logs, ret, st, pending, esp_hspi_read_irq_pin());
+		}
 
 		if (pending > 0 && pending <= HSPI_MAX_PKT_BYTES) {
 			memset(&sctrl->slc_regs, 0, sizeof(sctrl->slc_regs));
@@ -589,6 +637,13 @@ static irqreturn_t sif_irq_handler(int irq, void *dev_id)
 	(void)irq;
 	(void)dev_id;
 
+	{
+		static int irq_logs = 0;
+		if (irq_logs < 10) {
+			irq_logs++;
+			printk(KERN_INFO "esp8089_spi: sif_irq_handler[%d] irq=%d\n", irq_logs, irq);
+		}
+	}
 	sif_platform_irq_mask(1);
 	if (sif_platform_is_irq_occur()) {
 		wake_up_process(sif_irq_thread);
