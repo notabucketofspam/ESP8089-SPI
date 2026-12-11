@@ -8,9 +8,16 @@ TOOLCHAIN_DIR ?= C:/msys64/opt/xtensa-lx106-elf/bin
 CC            := $(TOOLCHAIN_DIR)/xtensa-lx106-elf-gcc
 SIZE          := $(TOOLCHAIN_DIR)/xtensa-lx106-elf-size
 PYTHON        ?= python3
+SHIM_DEBUG    ?= 0
 
 CFLAGS := -Os -mno-longcalls -mno-serialize-volatile -mtext-section-literals \
           -fno-builtin -fno-common -fno-jump-tables -fno-strict-aliasing -std=gnu99 -Wall -Wextra
+
+ifeq ($(SHIM_DEBUG),1)
+CFLAGS += -DSHIM_DEBUG=1
+else
+CFLAGS += -DSHIM_DEBUG=0
+endif
 
 BOOT_DIR  := flash_boot_stub
 BUILD_DIR := build

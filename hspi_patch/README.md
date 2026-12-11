@@ -1,6 +1,6 @@
-# ESP8266 HSPI-Slave Firmware Patch (`hspi_patch`)
+# ESP8266 HSPI Coprocessor Firmware Patch (`hspi_patch`)
 
-Self-contained binary-patch build pipeline that patches the stock `eagle_fw1.h` and `eagle_fw2.h` images in the parent `ESP8089-SPI` directory into a flashable ESP-12F / ESP8266EX HSPI-slave Wi-Fi coprocessor image (`build/esp12f_hspi_fw.bin`).
+Self-contained binary-patch build pipeline that patches the stock `eagle_fw1.h` and `eagle_fw2.h` images in the parent `ESP8089-SPI` directory into a flashable ESP-12F / ESP8266EX HSPI coprocessor image (`build/esp12f_hspi_fw.bin`).
 
 ## Prerequisites
 
@@ -15,6 +15,12 @@ From the root of `ESP8089-SPI`:
 
 ```bash
 make -C hspi_patch
+```
+
+To enable firmware shim debug diagnostics (`-DSHIM_DEBUG=1`):
+
+```bash
+make -C hspi_patch SHIM_DEBUG=1
 ```
 
 Clean all intermediate build artifacts (`hspi_patch/build/`):
@@ -37,7 +43,7 @@ esptool --chip esp8266 --port COM8 --baud 460800 \
 
 *(Replace `COM8` with `/dev/ttyUSB0` on Linux.)*
 
-## ESP-12F HSPI-Slave Pinout
+## ESP-12F HSPI Coprocessor Pinout
 
 | Signal | ESP-12F Pin | Notes |
 |---|---|---|
@@ -46,4 +52,5 @@ esptool --chip esp8266 --port COM8 --baud 460800 \
 | `HSPI_MOSI` | `GPIO13` | Host out to slave |
 | `HSPI_CS0` | `GPIO15` | Active-LOW chip select (must be LOW at boot) |
 | `OOB_IRQ` | `GPIO4` | Active-LOW host interrupt (e.g. Pi `GPIO26`) |
+| `RST` | `RST` | Active-LOW hardware reset (e.g. Pi BCM `GPIO13` / pin 33) |
 | `UART0_TX` | `GPIO1` | Optional runtime debug UART (`115200 8N1`) |
