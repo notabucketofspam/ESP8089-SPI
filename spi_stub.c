@@ -240,7 +240,7 @@ struct spi_device* sif_platform_new_device(void) {
 }
 #else
 static void sif_platform_cs0_set(int high) { (void)high; }
-static void sif_platform_cs0_release(void) { }
+static __maybe_unused void sif_platform_cs0_release(void) { }
 #endif
 
 /* *** *** Interrupt *** *** */

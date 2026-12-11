@@ -91,7 +91,8 @@ ifdef TEST_MODE
 ccflags-y += -DTEST_MODE
 endif
 
-HSPI_SLAVE ?= 0
+HSPI_SLAVE ?= 1
+export HSPI_SLAVE
 ifeq ($(HSPI_SLAVE),1)
 ccflags-y += -DCONFIG_ESP_HSPI_SLAVE
 SIF_OBJ := hspi_sif_esp.o

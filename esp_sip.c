@@ -361,6 +361,11 @@ static bool sip_rx_pkt_process(struct esp_sip * sip, struct sk_buff *skb)
 	 */
 	remains_len = hdr->len;
 	first_pkt_len = hdr->h_credits >> 12;
+	if (first_pkt_len == 0) {
+		printk(KERN_WARNING "SIP_FPL0: skb_len=%u hdr_len=%u h_cred=0x%08x raw0=%16ph raw16=%16ph tail=%12ph\n",
+		       skb->len, remains_len, hdr->h_credits, skb->data, skb->data + 16,
+		       skb->len >= 12 ? skb->data + skb->len - 12 : skb->data);
+	}
 	hdr->len = first_pkt_len;
 
 	esp_dbg(ESP_DBG_TRACE, "%s first_pkt_len %d, whole pkt len %d \n", __func__, first_pkt_len, remains_len);

@@ -51,7 +51,7 @@ module_param(esp_spi_speed, uint, 0444);
 #define HSPI_CMD_WR_STATUS      0x04
 
 #define HSPI_CHUNK_BYTES        64
-#define HSPI_MAX_PKT_BYTES      1600
+#define HSPI_MAX_PKT_BYTES 1664
 #define HSPI_MAGIC_READY        0xA5
 
 #define HSPI_STATUS_MAGIC(s)    (((s) >> 24) & 0xffU)
