@@ -227,6 +227,20 @@ static int hspi_read_status_locked(struct esp_hspi_glue *glue, u32 *status_out)
 	return ret;
 }
 
+static int hspi_write_status_locked(struct esp_hspi_glue *glue)
+{
+	static const u8 wr_sta[5] = { 0x01, 0, 0, 0, 0 };
+	struct spi_transfer xfer = {
+		.tx_buf = wr_sta,
+		.len    = sizeof(wr_sta),
+	};
+	struct spi_message msg;
+
+	spi_message_init(&msg);
+	spi_message_add_tail(&xfer, &msg);
+	return hspi_sync_locked(glue, &msg);
+}
+
 static int hspi_write_chunk64_locked(struct esp_hspi_glue *glue, const u8 *src, size_t len)
 {
 	struct spi_transfer xfer = {
@@ -490,6 +504,26 @@ int sif_spi_read_nosync(struct esp_pub *epub, unsigned char *buf, int len,
 
 	if (!glue || !buf || len <= 0)
 		return -EINVAL;
+
+	ret = hspi_write_status_locked(glue);
+	if (ret)
+		return ret;
+	{
+		int w;
+		u32 st = 0;
+		for (w = 0; w < 250; w++) {
+			if (hspi_read_status_locked(glue, &st) == 0 && (st & (1u << 17)))
+				break;
+			if (w < 8)
+				udelay(5);
+			else
+				usleep_range(50, 120);
+		}
+		if (w >= 250) {
+			printk(KERN_WARNING "esp8089_spi: WR_STATUS stage timeout st=0x%08x\n", st);
+			return -ETIMEDOUT;
+		}
+	}
 
 	while (off < len) {
 		int chunk = min(HSPI_CHUNK_BYTES, len - off);
