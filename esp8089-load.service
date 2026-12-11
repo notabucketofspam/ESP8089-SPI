@@ -1,0 +1,11 @@
+# /etc/systemd/system/esp8089-load.service
+[Unit]
+Description=Load ESP8089 SPI Wi-Fi kernel module
+After=systemd-udev-settle.service
+
+[Service]
+Type=exec
+ExecStart=/sbin/modprobe esp8089-spi
+
+[Install]
+WantedBy=multi-user.target
