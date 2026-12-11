@@ -1,5 +1,10 @@
 MODNAME = esp8089-spi
 
+ESP_DEBUG ?= 0
+ifeq ($(ESP_DEBUG),1)
+ccflags-y += -DESP_DEBUG_LOG
+endif
+
 # By default, we try to compile the modules for the currently running
 # kernel.  But it's the first approximation, as we will re-read the
 # version from the kernel sources.

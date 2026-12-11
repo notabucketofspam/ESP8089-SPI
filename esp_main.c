@@ -40,9 +40,9 @@ static int esp_download_fw(struct esp_pub * epub);
 int modparam_no_txampdu = -1;
 int modparam_no_rxampdu = -1;
 module_param_named(no_txampdu, modparam_no_txampdu, int, 0444);
-MODULE_PARM_DESC(no_txampdu, "Disable TX A-MPDU (-1=auto: 1 for hspi_slave, 0 for legacy).");
+MODULE_PARM_DESC(no_txampdu, "Disable TX A-MPDU (-1=auto: 1 for hspi_copro, 0 for legacy).");
 module_param_named(no_rxampdu, modparam_no_rxampdu, int, 0444);
-MODULE_PARM_DESC(no_rxampdu, "Disable RX A-MPDU (-1=auto: 1 for hspi_slave, 0 for legacy).");
+MODULE_PARM_DESC(no_rxampdu, "Disable RX A-MPDU (-1=auto: 1 for hspi_copro, 0 for legacy).");
 
 static char *modparam_eagle_path = "";
 module_param_named(eagle_path, modparam_eagle_path, charp, 0444);
@@ -138,7 +138,7 @@ int esp_pub_init_all(struct esp_pub *epub)
 	epub->wait_reset = 0;
 	sif_enable_irq(epub);
 	
-	if (hspi_slave || epub->sdio_state == ESP_SDIO_STATE_SECOND_INIT || sif_get_ate_config() == 1) {
+	if (hspi_copro || epub->sdio_state == ESP_SDIO_STATE_SECOND_INIT || sif_get_ate_config() == 1) {
 		ret = sip_poll_bootup_event(epub->sip);
 	} else {
 		ret = sip_poll_resetting_event(epub->sip);
@@ -183,8 +183,8 @@ struct esp_fw_blk_hdr {
 #ifndef FPGA_DEBUG
 static int esp_download_fw(struct esp_pub * epub)
 {
-        if (hspi_slave) {
-                printk("esp8089_spi: %s skipped (hspi_slave=1)\n", __func__);
+        if (hspi_copro) {
+                printk("esp8089_spi: %s skipped (hspi_copro=1)\n", __func__);
                 return esp_hspi_wait_ready(epub);
         }
 #ifndef HAS_FW

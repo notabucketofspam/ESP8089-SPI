@@ -99,7 +99,7 @@ struct spi_device_id esp_spi_id[] = {
 MODULE_DEVICE_TABLE(spi, esp_spi_id);
 
 static int esp_cs0_pin = 16;
-module_param(esp_cs0_pin, int, 0);
+module_param(esp_cs0_pin, int, 0444);
 MODULE_PARM_DESC(esp_cs0_pin, "SPI chip select zero");
 
 #ifdef REGISTER_SPI_BOARD_INFO
@@ -221,7 +221,7 @@ struct spi_device* sif_platform_new_device(void) {
     printk("esp8089_spi: FAILED to find master\n");
     return NULL;
   }
-  if (hspi_slave) {
+  if (hspi_copro) {
     esp_board_spi_devices[0].mode = SPI_MODE_2;
     printk("esp8089_spi: spi%u mode_bits=0x%x chosen mode=0x%x\n",
            esp_board_spi_devices[0].bus_num, master->mode_bits,
@@ -251,7 +251,7 @@ static __maybe_unused void sif_platform_cs0_release(void) { }
 /* *** *** Interrupt *** *** */
 
 static int esp_interrupt = 26;
-module_param(esp_interrupt, int, 0);
+module_param(esp_interrupt, int, 0444);
 MODULE_PARM_DESC(esp_interrupt, "Interrupt pin");
 
 static int esp_interrupt_gpio = -1;
@@ -422,8 +422,8 @@ SDIO:
 */
 
 static int esp_reset_gpio = 13;
-module_param(esp_reset_gpio, int, 0);
-MODULE_PARM_DESC(esp_reset_gpio, "ESP8089 CHIP_EN GPIO number");
+module_param(esp_reset_gpio, int, 0444);
+MODULE_PARM_DESC(esp_reset_gpio, "ESP8266/ESP8089 hardware reset GPIO (default 13, -1 disables).");
 
 static void esp_pulse_reset_target(bool pre_delay) {
   struct gpio_desc *desc;
@@ -443,13 +443,16 @@ static void esp_pulse_reset_target(bool pre_delay) {
 
   if (pre_delay)
     msleep(20);
-  sif_platform_cs0_set(0);
+  if (hspi_copro && esp_cs0_pin >= 0)
+    sif_platform_cs0_set(0);
   gpiod_direction_output_raw(desc, 0);
   msleep(20);
-  gpiod_direction_output_raw(desc, 1);
+  /* Release RST/EN back to high-Z input so onboard pull-up / CH340 stays uncontested */
+  gpiod_direction_input(desc);
   gpio_free(gpio);
-  msleep(100);
-  sif_platform_cs0_set(1);
+  msleep(hspi_copro ? 250 : 100);
+  if (hspi_copro && esp_cs0_pin >= 0)
+    sif_platform_cs0_set(1);
 }
 
 void sif_platform_reset_target(void) {
@@ -463,8 +466,8 @@ void sif_platform_target_poweroff(void) {
   if (esp_reset_gpio >= 0) {
     desc = esp_request_gpio_desc(esp_reset_gpio, "esp_reset_gpio", &gpio);
     if (!IS_ERR(desc)) {
-      /* Never leave RST clamped LOW: idle HIGH so D1 Mini onboard pull-up/state stays released */
-      gpiod_direction_output_raw(desc, 1);
+      /* Release RST/EN to high-Z input so onboard pull-up stays uncontested */
+      gpiod_direction_input(desc);
       gpio_free(gpio);
     }
   }

@@ -296,7 +296,7 @@ u16 gpio_forbidden = 0;
 int sif_interrupt_target(struct esp_pub *epub, u8 index)
 {
 	u8 low_byte = BIT(index);
-	if (hspi_slave)
+	if (hspi_copro)
 		return 0;
 	return esp_common_writebyte_with_addr(epub, SLC_HOST_CONF_W4 + 2, low_byte, ESP_SIF_NOSYNC);
 }
@@ -397,7 +397,7 @@ void check_target_id(struct esp_pub *epub)
         int i;
 
 	EPUB_CTRL_CHECK(epub, _err);
-	if (hspi_slave) {
+	if (hspi_copro) {
 		EPUB_TO_CTRL(epub)->target_id = 0x600;
 		EPUB_TO_CTRL(epub)->slc_blk_sz = SIF_SLC_BLOCK_SIZE;
 		EPUB_TO_CTRL(epub)->slc_window_end_addr = 0x20000 - 0x800;
@@ -502,7 +502,7 @@ void sif_dsr(struct spi_device *spi)
         struct esp_spi_ctrl *sctrl = spi_get_drvdata(spi);
         u32 buf[1];
 #endif
-	if (hspi_slave) {
+	if (hspi_copro) {
 		esp_hspi_dsr(sctrl);
 		return;
 	}
@@ -586,7 +586,7 @@ _err:
 
 void sif_disable_target_interrupt(struct esp_pub *epub)
 {
-	if (hspi_slave)
+	if (hspi_copro)
 		return;
 	EPUB_FUNC_CHECK(epub, _exit);
 	sif_lock_bus(epub);

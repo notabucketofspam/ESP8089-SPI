@@ -1429,7 +1429,7 @@ sip_txq_process(struct esp_pub *epub)
 				}
 			}
 		}
-                if (hspi_slave && tx_len > 0) {
+                if (hspi_copro && tx_len > 0) {
                         queued_back = true;
                         break;
                 }

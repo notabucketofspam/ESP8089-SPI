@@ -242,7 +242,7 @@ void sif_platform_irq_deinit(void);
 int sif_spi_write_bytes(struct spi_device *spi, unsigned int addr,unsigned char *dst, int count, int check_idle);
 int sif_spi_read_bytes(struct spi_device *spi, unsigned int addr,unsigned char *dst, int count, int check_idle);
 struct esp_spi_resp *sif_get_spi_resp(void);
-extern int hspi_slave;
+extern int hspi_copro;
 extern int esp_spi_speed;
 extern int modparam_no_txampdu;
 extern int modparam_no_rxampdu;

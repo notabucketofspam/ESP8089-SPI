@@ -4,7 +4,7 @@
  * Drop-in replacement for spi_sif_esp.c in ~/ESP8089-SPI when compiled with
  * HSPI_SLAVE=1 (-DCONFIG_ESP_HSPI_SLAVE).
  *
- * Matches patch_fw2/hspi_shim.c 64-byte chunked HSPI slave protocol on ESP-12F:
+ * Matches patch_fw2/hspi_shim.c 64-byte chunked HSPI coprocessor protocol on ESP-12F:
  *   - SPI1 (HSPI): GPIO12=MISO, GPIO13=MOSI, GPIO14=SCLK, GPIO15=CS0
  *   - OOB IRQ:     GPIO4 (active-low -> host esp_interrupt=26)
  *   - SPI Mode 0, spi1.0 (or platform spi_stub.c board config)
@@ -301,8 +301,10 @@ static int hspi_send_one_pkt_locked(struct esp_hspi_glue *glue, const u8 *pkt, u
 	{
 		static int wr_log_cnt = 0;
 		if (wr_log_cnt < 15) {
-			printk(KERN_INFO "esp8089_spi: TX[%d] len=%u hdr=%16ph\n",
+			#ifdef ESP_DEBUG_LOG
+	printk(KERN_INFO "esp8089_spi: TX[%d] len=%u hdr=%16ph\n",
 			       ++wr_log_cnt, len, pkt);
+#endif
 		}
 	}
 	ret = hspi_wait_rx_credit_locked(glue, 400);
@@ -405,7 +407,7 @@ int esp_hspi_wait_ready(struct esp_pub *epub)
 				}
 			}
 			esp_dbg(ESP_DBG_ERROR,
-				"esp8089_spi: HSPI slave ready (status=0x%08x, spi_mode=0x%x, cs0=%d, irq_pin=%d)\n",
+				"esp8089_spi: HSPI coprocessor ready (status=0x%08x, spi_mode=0x%x, cs0=%d, irq_pin=%d)\n",
 				st, glue->spi->mode,
 				sif_platform_cs0_get(),
 				esp_hspi_read_irq_pin());
@@ -415,7 +417,7 @@ int esp_hspi_wait_ready(struct esp_pub *epub)
 	}
 
 	esp_dbg(ESP_DBG_ERROR,
-		"esp8089_spi: HSPI slave ready timeout (last=0x%08x, rx=%6ph, mode=0x%x, hz=%u, cs0=%d, ret=%d, irq_pin=%d)\n",
+		"esp8089_spi: HSPI coprocessor ready timeout (last=0x%08x, rx=%6ph, mode=0x%x, hz=%u, cs0=%d, ret=%d, irq_pin=%d)\n",
 		st, glue->sta_rx, glue->spi->mode, glue->spi->max_speed_hz, sif_platform_cs0_get(), ret, esp_hspi_read_irq_pin());
 	return -ETIMEDOUT;
 }
@@ -793,7 +795,9 @@ int hspi_esp_spi_probe(struct spi_device *spi)
 	struct esp_pub *epub;
 	int err;
 
+	#ifdef ESP_DEBUG_LOG
 	printk("esp8089_spi: %s ENTER (HSPI_SLAVE)\n", __func__);
+#endif
 
 	sctrl = kzalloc(sizeof(*sctrl), GFP_KERNEL);
 	if (!sctrl)
@@ -832,7 +836,9 @@ int hspi_esp_spi_probe(struct spi_device *spi)
 		goto _err_hspi;
 	}
 
+	#ifdef ESP_DEBUG_LOG
 	printk("esp8089_spi: %s EXIT OK\n", __func__);
+#endif
 	return 0;
 
 _err_hspi:
