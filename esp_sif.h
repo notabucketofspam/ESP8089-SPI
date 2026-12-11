@@ -242,10 +242,37 @@ void sif_platform_irq_deinit(void);
 int sif_spi_write_bytes(struct spi_device *spi, unsigned int addr,unsigned char *dst, int count, int check_idle);
 int sif_spi_read_bytes(struct spi_device *spi, unsigned int addr,unsigned char *dst, int count, int check_idle);
 struct esp_spi_resp *sif_get_spi_resp(void);
-#ifdef CONFIG_ESP_HSPI_SLAVE
+extern int hspi_slave;
+extern int esp_spi_speed;
+extern int modparam_no_txampdu;
+extern int modparam_no_rxampdu;
+
+void sif_platform_cs0_set(int high);
+int sif_platform_cs0_get(void);
+int sif_platform_read_irq_pin(void);
 int esp_hspi_wait_ready(struct esp_pub *epub);
 void esp_hspi_dsr(struct esp_spi_ctrl *sctrl);
-#endif
+void esp_hspi_debug_status(struct esp_pub *epub, const char *tag);
+
+int hspi_esp_spi_probe(struct spi_device *spi);
+void hspi_esp_spi_remove(struct spi_device *spi);
+struct esp_spi_resp *hspi_sif_get_spi_resp(void);
+void hspi_sif_lock_bus(struct esp_pub *epub);
+void hspi_sif_unlock_bus(struct esp_pub *epub);
+int hspi_sif_spi_read_nosync(struct esp_pub *epub, unsigned char *buf, int len, int dummymode, bool noround);
+int hspi_sif_spi_read_sync(struct esp_pub *epub, unsigned char *buf, int len, int dummymode);
+int hspi_sif_spi_write_nosync(struct esp_pub *epub, unsigned char *buf, int len, int dummymode);
+int hspi_sif_spi_write_sync(struct esp_pub *epub, unsigned char *buf, int len, int dummymode);
+int hspi_sif_spi_read_mix_nosync(struct spi_device *spi, unsigned int addr, unsigned char *buf, int len, int dummymode);
+int hspi_sif_spi_write_mix_nosync(struct spi_device *spi, unsigned int addr, unsigned char *buf, int len, int dummymode);
+int hspi_sif_spi_epub_read_mix_nosync(struct esp_pub *epub, unsigned int addr, unsigned char *buf, int len, int dummymode);
+int hspi_sif_spi_epub_read_mix_sync(struct esp_pub *epub, unsigned int addr, unsigned char *buf, int len, int dummymode);
+int hspi_sif_spi_epub_write_mix_nosync(struct esp_pub *epub, unsigned int addr, unsigned char *buf, int len, int dummymode);
+int hspi_sif_spi_epub_write_mix_sync(struct esp_pub *epub, unsigned int addr, unsigned char *buf, int len, int dummymode);
+int hspi_sif_spi_read_bytes(struct spi_device *spi, unsigned int addr, unsigned char *dst, int count, int dummymode);
+int hspi_sif_spi_write_bytes(struct spi_device *spi, unsigned int addr, unsigned char *src, int count, int dummymode);
+void hspi_sif_enable_irq(struct esp_pub *epub);
+void hspi_sif_disable_irq(struct esp_pub *epub);
 #endif
 
 int esp_common_read(struct esp_pub *epub, u8 *buf, u32 len, int sync, bool noround);

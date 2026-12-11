@@ -37,12 +37,12 @@ struct completion *gl_bootup_cplx = NULL;
 static int esp_download_fw(struct esp_pub * epub);
 #endif /* !FGPA_DEBUG */
 
-static int modparam_no_txampdu = 0;
-static int modparam_no_rxampdu = 0;
+int modparam_no_txampdu = -1;
+int modparam_no_rxampdu = -1;
 module_param_named(no_txampdu, modparam_no_txampdu, int, 0444);
-MODULE_PARM_DESC(no_txampdu, "Disable tx ampdu.");
+MODULE_PARM_DESC(no_txampdu, "Disable TX A-MPDU (-1=auto: 1 for hspi_slave, 0 for legacy).");
 module_param_named(no_rxampdu, modparam_no_rxampdu, int, 0444);
-MODULE_PARM_DESC(no_rxampdu, "Disable rx ampdu.");
+MODULE_PARM_DESC(no_rxampdu, "Disable RX A-MPDU (-1=auto: 1 for hspi_slave, 0 for legacy).");
 
 static char *modparam_eagle_path = "";
 module_param_named(eagle_path, modparam_eagle_path, charp, 0444);
@@ -138,13 +138,7 @@ int esp_pub_init_all(struct esp_pub *epub)
 	epub->wait_reset = 0;
 	sif_enable_irq(epub);
 	
-#ifdef CONFIG_ESP_HSPI_SLAVE
-	{
-		extern void esp_hspi_debug_status(struct esp_pub *epub, const char *tag);
-		ret = sip_poll_bootup_event(epub->sip);
-	}
-#else
-	if(epub->sdio_state == ESP_SDIO_STATE_SECOND_INIT || sif_get_ate_config() == 1){
+	if (hspi_slave || epub->sdio_state == ESP_SDIO_STATE_SECOND_INIT || sif_get_ate_config() == 1) {
 		ret = sip_poll_bootup_event(epub->sip);
 	} else {
 		ret = sip_poll_resetting_event(epub->sip);
@@ -153,9 +147,7 @@ int esp_pub_init_all(struct esp_pub *epub)
             sif_interrupt_target(epub, 7);
             sif_unlock_bus(epub);
         }
-		
 	}
-#endif
 
 	gl_bootup_cplx = NULL;
 
@@ -191,10 +183,10 @@ struct esp_fw_blk_hdr {
 #ifndef FPGA_DEBUG
 static int esp_download_fw(struct esp_pub * epub)
 {
-#ifdef CONFIG_ESP_HSPI_SLAVE
-        printk("esp8089_spi: %s skipped (CONFIG_ESP_HSPI_SLAVE)\n", __func__);
-        return esp_hspi_wait_ready(epub);
-#else
+        if (hspi_slave) {
+                printk("esp8089_spi: %s skipped (hspi_slave=1)\n", __func__);
+                return esp_hspi_wait_ready(epub);
+        }
 #ifndef HAS_FW
         const struct firmware *fw_entry;
 #endif /* !HAS_FW */
@@ -281,7 +273,6 @@ _err:
 #endif /* !HAS_FW */
 
         return ret;
-#endif /* CONFIG_ESP_HSPI_SLAVE */
 
 }
 #endif /* !FPGA_DEBUG */

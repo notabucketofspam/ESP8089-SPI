@@ -1429,12 +1429,10 @@ sip_txq_process(struct esp_pub *epub)
 				}
 			}
 		}
-#ifdef HSPI_SLAVE
-                if (tx_len > 0) {
+                if (hspi_slave && tx_len > 0) {
                         queued_back = true;
                         break;
                 }
-#endif
                 tx_len += pkt_len;
                 if (tx_len >= SIP_TX_AGGR_BUF_SIZE) {
                         /* do we need to have limitation likemax 8 pkts in a row? */

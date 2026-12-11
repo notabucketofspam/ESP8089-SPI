@@ -21,7 +21,7 @@
  *   [31:24] magic/ready byte (0xA5)
  */
 
-#if defined(ESP_USE_SPI) && defined(CONFIG_ESP_HSPI_SLAVE)
+#if defined(ESP_USE_SPI)
 
 #include <linux/module.h>
 #include <linux/kernel.h>
@@ -34,8 +34,6 @@
 
 #include "esp_pub.h"
 #include "esp_sif.h"
-static unsigned int esp_spi_speed = 4000000;
-module_param(esp_spi_speed, uint, 0444);
 #include "esp_sip.h"
 #include "esp_ctrl.h"
 #include "esp_debug.h"
@@ -68,26 +66,19 @@ struct esp_hspi_glue {
 	u8 rx_chunk[2 + HSPI_CHUNK_BYTES];
 };
 
-unsigned int esp_msg_level = ESP_DBG_ERROR | ESP_SHOW;
 
 #ifdef ESP_ANDROID_LOGGER
 bool log_off = false;
 #endif
 
-struct task_struct *sif_irq_thread;
-struct esp_spi_ctrl *sif_sctrl;
-static struct semaphore esp_powerup_sem;
-static enum esp_sdio_state sif_sdio_state;
+extern struct task_struct *sif_irq_thread;
+extern struct esp_spi_ctrl *sif_sctrl;
 static struct esp_spi_resp spi_resp;
 static struct esp_hspi_glue *g_hspi_glue;
-static int esp_probe_err;
 
 #define ESP_DMA_IBUFSZ 2048
 
-static int __init esp_spi_init(void);
-static void __exit esp_spi_exit(void);
 
-#include "spi_stub.c"
 
 static inline u32 hspi_le32_dec(const u8 *p)
 {
@@ -151,12 +142,12 @@ static void esp_hspi_sif_exit(struct esp_spi_ctrl *sctrl)
 	g_hspi_glue = NULL;
 }
 
-struct esp_spi_resp *sif_get_spi_resp(void)
+struct esp_spi_resp *hspi_sif_get_spi_resp(void)
 {
 	return &spi_resp;
 }
 
-void sif_lock_bus(struct esp_pub *epub)
+void hspi_sif_lock_bus(struct esp_pub *epub)
 {
 	EPUB_FUNC_CHECK(epub, _exit);
 	spi_bus_lock(EPUB_TO_FUNC(epub)->controller);
@@ -164,7 +155,7 @@ _exit:
 	return;
 }
 
-void sif_unlock_bus(struct esp_pub *epub)
+void hspi_sif_unlock_bus(struct esp_pub *epub)
 {
 	EPUB_FUNC_CHECK(epub, _exit);
 	spi_bus_unlock(EPUB_TO_FUNC(epub)->controller);
@@ -188,13 +179,13 @@ static int hspi_sync_locked(struct esp_hspi_glue *glue, struct spi_message *msg)
 		 * while providing active-LOW framing around each SPI transfer.
 		 */
 		sif_platform_cs0_set(1);
-		v1 = esp_cs0_desc ? gpiod_get_raw_value(esp_cs0_desc) : -1;
+		v1 = sif_platform_cs0_get();
 		udelay(15);
 		sif_platform_cs0_set(0);
-		v2 = esp_cs0_desc ? gpiod_get_raw_value(esp_cs0_desc) : -1;
+		v2 = sif_platform_cs0_get();
 		udelay(15);
 		ret = spi_sync_locked(glue->spi, msg);
-		v3 = esp_cs0_desc ? gpiod_get_raw_value(esp_cs0_desc) : -1;
+		v3 = sif_platform_cs0_get();
 		if (!logged) {
 			logged = 1;
 			printk("esp8089_spi: hspi_sync cs0=%d->%d->%d ret=%d\n", v1, v2, v3, ret);
@@ -348,15 +339,7 @@ static int hspi_send_one_pkt_locked(struct esp_hspi_glue *glue, const u8 *pkt, u
 
 static int esp_hspi_read_irq_pin(void)
 {
-	int gpio = esp_resolve_gpio(esp_interrupt);
-	struct gpio_desc *d;
-
-	if (gpio < 0)
-		return gpio;
-	d = gpio_to_desc(gpio);
-	if (!d)
-		return -ENODEV;
-	return gpiod_get_raw_value(d);
+	return sif_platform_read_irq_pin();
 }
 
 
@@ -424,7 +407,7 @@ int esp_hspi_wait_ready(struct esp_pub *epub)
 			esp_dbg(ESP_DBG_ERROR,
 				"esp8089_spi: HSPI slave ready (status=0x%08x, spi_mode=0x%x, cs0=%d, irq_pin=%d)\n",
 				st, glue->spi->mode,
-				esp_cs0_desc ? gpiod_get_raw_value(esp_cs0_desc) : -1,
+				sif_platform_cs0_get(),
 				esp_hspi_read_irq_pin());
 			return 0;
 		}
@@ -433,7 +416,7 @@ int esp_hspi_wait_ready(struct esp_pub *epub)
 
 	esp_dbg(ESP_DBG_ERROR,
 		"esp8089_spi: HSPI slave ready timeout (last=0x%08x, rx=%6ph, mode=0x%x, hz=%u, cs0=%d, ret=%d, irq_pin=%d)\n",
-		st, glue->sta_rx, glue->spi->mode, glue->spi->max_speed_hz, esp_cs0_desc ? gpiod_get_raw_value(esp_cs0_desc) : -1, ret, esp_hspi_read_irq_pin());
+		st, glue->sta_rx, glue->spi->mode, glue->spi->max_speed_hz, sif_platform_cs0_get(), ret, esp_hspi_read_irq_pin());
 	return -ETIMEDOUT;
 }
 
@@ -492,7 +475,7 @@ void esp_hspi_dsr(struct esp_spi_ctrl *sctrl)
  *   esp_common_read  -> sif_spi_read_nosync / sif_spi_read_sync
  *   esp_common_write -> sif_spi_write_nosync / sif_spi_write_sync
  */
-int sif_spi_read_nosync(struct esp_pub *epub, unsigned char *buf, int len,
+int hspi_sif_spi_read_nosync(struct esp_pub *epub, unsigned char *buf, int len,
 			int dummymode, bool noround)
 {
 	struct esp_hspi_glue *glue = hspi_glue_from_epub(epub);
@@ -565,17 +548,17 @@ int sif_spi_read_nosync(struct esp_pub *epub, unsigned char *buf, int len,
 	return 0;
 }
 
-int sif_spi_read_sync(struct esp_pub *epub, unsigned char *buf, int len, int dummymode)
+int hspi_sif_spi_read_sync(struct esp_pub *epub, unsigned char *buf, int len, int dummymode)
 {
 	int ret;
 
 	sif_lock_bus(epub);
-	ret = sif_spi_read_nosync(epub, buf, len, dummymode, false);
+	ret = hspi_sif_spi_read_nosync(epub, buf, len, dummymode, false);
 	sif_unlock_bus(epub);
 	return ret;
 }
 
-int sif_spi_write_nosync(struct esp_pub *epub, unsigned char *buf, int len, int dummymode)
+int hspi_sif_spi_write_nosync(struct esp_pub *epub, unsigned char *buf, int len, int dummymode)
 {
 	struct esp_hspi_glue *glue = hspi_glue_from_epub(epub);
 	int off = 0;
@@ -612,18 +595,18 @@ int sif_spi_write_nosync(struct esp_pub *epub, unsigned char *buf, int len, int 
 	return 0;
 }
 
-int sif_spi_write_sync(struct esp_pub *epub, unsigned char *buf, int len, int dummymode)
+int hspi_sif_spi_write_sync(struct esp_pub *epub, unsigned char *buf, int len, int dummymode)
 {
 	int ret;
 
 	sif_lock_bus(epub);
-	ret = sif_spi_write_nosync(epub, buf, len, dummymode);
+	ret = hspi_sif_spi_write_nosync(epub, buf, len, dummymode);
 	sif_unlock_bus(epub);
 	return ret;
 }
 
 /* Compatibility symbols referenced by esp_io.c / esp_sif.h */
-int sif_spi_read_mix_nosync(struct spi_device *spi, unsigned int addr,
+int hspi_sif_spi_read_mix_nosync(struct spi_device *spi, unsigned int addr,
 			    unsigned char *buf, int len, int dummymode)
 {
 	(void)spi;
@@ -634,7 +617,7 @@ int sif_spi_read_mix_nosync(struct spi_device *spi, unsigned int addr,
 	return 0;
 }
 
-int sif_spi_write_mix_nosync(struct spi_device *spi, unsigned int addr,
+int hspi_sif_spi_write_mix_nosync(struct spi_device *spi, unsigned int addr,
 			     unsigned char *buf, int len, int dummymode)
 {
 	(void)spi;
@@ -645,42 +628,42 @@ int sif_spi_write_mix_nosync(struct spi_device *spi, unsigned int addr,
 	return 0;
 }
 
-int sif_spi_epub_read_mix_nosync(struct esp_pub *epub, unsigned int addr,
+int hspi_sif_spi_epub_read_mix_nosync(struct esp_pub *epub, unsigned int addr,
 				 unsigned char *buf, int len, int dummymode)
 {
 	(void)epub;
 	return sif_spi_read_mix_nosync(NULL, addr, buf, len, dummymode);
 }
 
-int sif_spi_epub_read_mix_sync(struct esp_pub *epub, unsigned int addr,
+int hspi_sif_spi_epub_read_mix_sync(struct esp_pub *epub, unsigned int addr,
 			       unsigned char *buf, int len, int dummymode)
 {
 	(void)epub;
 	return sif_spi_read_mix_nosync(NULL, addr, buf, len, dummymode);
 }
 
-int sif_spi_epub_write_mix_nosync(struct esp_pub *epub, unsigned int addr,
+int hspi_sif_spi_epub_write_mix_nosync(struct esp_pub *epub, unsigned int addr,
 				  unsigned char *buf, int len, int dummymode)
 {
 	(void)epub;
 	return sif_spi_write_mix_nosync(NULL, addr, buf, len, dummymode);
 }
 
-int sif_spi_epub_write_mix_sync(struct esp_pub *epub, unsigned int addr,
+int hspi_sif_spi_epub_write_mix_sync(struct esp_pub *epub, unsigned int addr,
 				unsigned char *buf, int len, int dummymode)
 {
 	(void)epub;
 	return sif_spi_write_mix_nosync(NULL, addr, buf, len, dummymode);
 }
 
-int sif_spi_read_bytes(struct spi_device *spi, unsigned int addr,
+int hspi_sif_spi_read_bytes(struct spi_device *spi, unsigned int addr,
 		       unsigned char *dst, int count, int check_idle)
 {
 	(void)check_idle;
 	return sif_spi_read_mix_nosync(spi, addr, dst, count, NOT_DUMMYMODE);
 }
 
-int sif_spi_write_bytes(struct spi_device *spi, unsigned int addr,
+int hspi_sif_spi_write_bytes(struct spi_device *spi, unsigned int addr,
 			unsigned char *src, int count, int check_idle)
 {
 	(void)check_idle;
@@ -737,7 +720,7 @@ static irqreturn_t sif_irq_handler(int irq, void *dev_id)
 	return IRQ_HANDLED;
 }
 
-void sif_enable_irq(struct esp_pub *epub)
+void hspi_sif_enable_irq(struct esp_pub *epub)
 {
 	struct esp_spi_ctrl *sctrl;
 	struct spi_device *spi;
@@ -777,7 +760,7 @@ void sif_enable_irq(struct esp_pub *epub)
 	atomic_set(&sctrl->irq_installed, 1);
 }
 
-void sif_disable_irq(struct esp_pub *epub)
+void hspi_sif_disable_irq(struct esp_pub *epub)
 {
 	struct esp_spi_ctrl *sctrl;
 	struct spi_device *spi;
@@ -804,7 +787,7 @@ void sif_disable_irq(struct esp_pub *epub)
 	atomic_set(&sctrl->irq_installed, 0);
 }
 
-static int esp_spi_probe(struct spi_device *spi)
+int hspi_esp_spi_probe(struct spi_device *spi)
 {
 	struct esp_spi_ctrl *sctrl;
 	struct esp_pub *epub;
@@ -832,7 +815,7 @@ static int esp_spi_probe(struct spi_device *spi)
 	}
 
 	epub->sif = (void *)sctrl;
-	epub->sdio_state = sif_sdio_state;
+	epub->sdio_state = ESP_SDIO_STATE_FIRST_INIT;
 	sctrl->epub = epub;
 	sctrl->spi = spi;
 	spi_set_drvdata(spi, sctrl);
@@ -849,8 +832,6 @@ static int esp_spi_probe(struct spi_device *spi)
 		goto _err_hspi;
 	}
 
-	esp_probe_err = 0;
-	up(&esp_powerup_sem);
 	printk("esp8089_spi: %s EXIT OK\n", __func__);
 	return 0;
 
@@ -868,12 +849,10 @@ _err_dma:
 _err_sctrl:
 	kfree(sctrl);
 	sif_sctrl = NULL;
-	esp_probe_err = err;
-	up(&esp_powerup_sem);
 	return err;
 }
 
-static void esp_spi_remove(struct spi_device *spi)
+void hspi_esp_spi_remove(struct spi_device *spi)
 {
 	struct esp_spi_ctrl *sctrl = spi_get_drvdata(spi);
 
@@ -899,161 +878,4 @@ static void esp_spi_remove(struct spi_device *spi)
 	spi_set_drvdata(spi, NULL);
 }
 
-static int esp_spi_suspend(struct device *dev)
-{
-	struct spi_device *spi = to_spi_device(dev);
-	struct esp_spi_ctrl *sctrl = spi_get_drvdata(spi);
-
-	if (sctrl && sctrl->epub)
-		atomic_set(&sctrl->epub->ps.state, ESP_PM_ON);
-	return 0;
-}
-
-static int esp_spi_resume(struct device *dev)
-{
-	(void)dev;
-	return 0;
-}
-
-static const struct dev_pm_ops esp_spi_pm_ops = {
-	.suspend = esp_spi_suspend,
-	.resume  = esp_spi_resume,
-};
-
-extern struct spi_device_id esp_spi_id[];
-
-struct spi_driver esp_spi_driver = {
-	.id_table = esp_spi_id,
-	.driver = {
-		.name  = "eagle",
-		.bus   = &spi_bus_type,
-		.owner = THIS_MODULE,
-		.pm    = &esp_spi_pm_ops,
-	},
-	.probe  = esp_spi_probe,
-	.remove = esp_spi_remove,
-};
-
-static int esp_spi_dummy_probe(struct spi_device *spi)
-{
-	(void)spi;
-	up(&esp_powerup_sem);
-	return 0;
-}
-
-static void esp_spi_dummy_remove(struct spi_device *spi)
-{
-	(void)spi;
-}
-
-struct spi_driver esp_spi_dummy_driver = {
-	.id_table = esp_spi_id,
-	.driver = {
-		.name  = "eagle_dummy",
-		.bus   = &spi_bus_type,
-		.owner = THIS_MODULE,
-	},
-	.probe  = esp_spi_dummy_probe,
-	.remove = esp_spi_dummy_remove,
-};
-
-#ifdef REGISTER_SPI_BOARD_INFO
-static struct spi_device *esp_spi_dev;
-#endif
-
-static int __init esp_spi_init(void)
-{
-#define ESP_WAIT_UP_TIME_MS 11000
-	int err;
-
-#ifdef REGISTER_SPI_BOARD_INFO
-	sif_platform_register_board_info();
-#endif
-
-	esp_debugfs_init();
-	request_init_conf();
-	esp_wakelock_init();
-	esp_wake_lock();
-
-	sema_init(&esp_powerup_sem, 0);
-	sif_platform_target_poweron();
-
-	err = spi_register_driver(&esp_spi_dummy_driver);
-	if (err)
-		goto _fail;
-
-#ifdef REGISTER_SPI_BOARD_INFO
-	esp_spi_dev = sif_platform_new_device();
-	if (!esp_spi_dev) {
-		err = -ENODEV;
-		goto _fail_dummy;
-	}
-#endif
-
-	if (down_timeout(&esp_powerup_sem, msecs_to_jiffies(ESP_WAIT_UP_TIME_MS))) {
-		err = -ENODEV;
-		goto _fail_dummy;
-	}
-	spi_unregister_driver(&esp_spi_dummy_driver);
-
-	/* Single-stage boot directly into flash-resident eagle_fw2_patched */
-	sif_sdio_state = ESP_SDIO_STATE_FIRST_INIT;
-	esp_probe_err = -ETIMEDOUT;
-	sema_init(&esp_powerup_sem, 0);
-
-	err = spi_register_driver(&esp_spi_driver);
-	if (err)
-		goto _fail;
-
-	if (down_timeout(&esp_powerup_sem, msecs_to_jiffies(ESP_WAIT_UP_TIME_MS))) {
-		esp_dbg(ESP_DBG_ERROR, "esp8089_spi: timed out waiting for probe completion\n");
-		err = -ETIMEDOUT;
-		goto _fail_driver;
-	}
-	if (esp_probe_err) {
-		err = esp_probe_err;
-		goto _fail_driver;
-	}
-	esp_wake_unlock();
-	return 0;
-
-_fail_driver:
-	spi_unregister_driver(&esp_spi_driver);
-	goto _fail;
-_fail_dummy:
-	spi_unregister_driver(&esp_spi_dummy_driver);
-_fail:
-#ifdef REGISTER_SPI_BOARD_INFO
-	if (esp_spi_dev) {
-		spi_unregister_device(esp_spi_dev);
-		esp_spi_dev = NULL;
-	}
-#endif
-	sif_platform_target_poweroff();
-	sif_platform_cs0_release();
-	esp_debugfs_exit();
-	esp_wake_unlock();
-	esp_wakelock_destroy();
-	return err;
-}
-
-static void __exit esp_spi_exit(void)
-{
-	esp_debugfs_exit();
-	spi_unregister_driver(&esp_spi_driver);
-#ifdef REGISTER_SPI_BOARD_INFO
-	if (esp_spi_dev) {
-		spi_unregister_device(esp_spi_dev);
-		esp_spi_dev = NULL;
-	}
-#endif
-	sif_platform_target_poweroff();
-	sif_platform_cs0_release();
-	esp_wakelock_destroy();
-}
-
-MODULE_AUTHOR("Espressif System");
-MODULE_DESCRIPTION("HSPI Slave transport backend for ESP8089-SPI / patched ESP8266 eagle_fw2");
-MODULE_LICENSE("GPL");
-
-#endif /* ESP_USE_SPI && CONFIG_ESP_HSPI_SLAVE */
+#endif /* ESP_USE_SPI */

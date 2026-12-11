@@ -295,12 +295,10 @@ u16 gpio_forbidden = 0;
 
 int sif_interrupt_target(struct esp_pub *epub, u8 index)
 {
-#ifdef CONFIG_ESP_HSPI_SLAVE
-	return 0;
-#else
 	u8 low_byte = BIT(index);
+	if (hspi_slave)
+		return 0;
 	return esp_common_writebyte_with_addr(epub, SLC_HOST_CONF_W4 + 2, low_byte, ESP_SIF_NOSYNC);
-#endif
 }
 
 #ifdef USE_EXT_GPIO
@@ -394,19 +392,17 @@ int sif_get_gpio_input(struct esp_pub *epub, u16 *mask, u16 *value)
 
 void check_target_id(struct esp_pub *epub)
 {
-#ifdef CONFIG_ESP_HSPI_SLAVE
-	EPUB_CTRL_CHECK(epub, _err);
-	EPUB_TO_CTRL(epub)->target_id = 0x600;
-	EPUB_TO_CTRL(epub)->slc_blk_sz = SIF_SLC_BLOCK_SIZE;
-	EPUB_TO_CTRL(epub)->slc_window_end_addr = 0x20000 - 0x800;
-_err:
-	return;
-#else
 	u32 date;
         int err = 0;
         int i;
 
 	EPUB_CTRL_CHECK(epub, _err);
+	if (hspi_slave) {
+		EPUB_TO_CTRL(epub)->target_id = 0x600;
+		EPUB_TO_CTRL(epub)->slc_blk_sz = SIF_SLC_BLOCK_SIZE;
+		EPUB_TO_CTRL(epub)->slc_window_end_addr = 0x20000 - 0x800;
+		return;
+	}
 
 	sif_lock_bus(epub);
 
@@ -476,7 +472,6 @@ _err:
         }
 _err:
 	return;
-#endif
 }
 
 u32 sif_get_blksz(struct esp_pub *epub)
@@ -505,14 +500,12 @@ void sif_dsr(struct sdio_func *func)
 void sif_dsr(struct spi_device *spi)
 {
         struct esp_spi_ctrl *sctrl = spi_get_drvdata(spi);
-#ifndef CONFIG_ESP_HSPI_SLAVE
         u32 buf[1];
 #endif
-#endif
-#ifdef CONFIG_ESP_HSPI_SLAVE
-	esp_hspi_dsr(sctrl);
-	return;
-#else
+	if (hspi_slave) {
+		esp_hspi_dsr(sctrl);
+		return;
+	}
         static int dsr_cnt = 0, real_intr_cnt = 0, bogus_intr_cnt = 0;
         struct slc_host_regs *regs = &(sctrl->slc_regs);
        esp_dbg(ESP_DBG_TRACE, " %s enter %d \n", __func__, dsr_cnt++);
@@ -579,7 +572,6 @@ void sif_dsr(struct spi_device *spi)
 #endif
 
         atomic_set(&sctrl->irq_handling, 0);
-#endif
 }
 
 
@@ -594,9 +586,8 @@ _err:
 
 void sif_disable_target_interrupt(struct esp_pub *epub)
 {
-#ifdef CONFIG_ESP_HSPI_SLAVE
-	return;
-#else
+	if (hspi_slave)
+		return;
 	EPUB_FUNC_CHECK(epub, _exit);
 	sif_lock_bus(epub);
 #ifdef HOST_RESET_BUG
@@ -617,7 +608,6 @@ void sif_disable_target_interrupt(struct esp_pub *epub)
 	sif_unlock_bus(epub);
 _exit:
 	return;
-#endif
 }
 
 #ifdef SIF_DEBUG_DSR_DUMP_REG

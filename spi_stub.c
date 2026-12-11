@@ -185,7 +185,7 @@ static struct gpio_desc *esp_ensure_cs0_desc(struct spi_controller *ctlr) {
   return esp_cs0_desc;
 }
 
-static void sif_platform_cs0_set(int high) {
+void sif_platform_cs0_set(int high) {
   struct gpio_desc *d = esp_ensure_cs0_desc(master);
   if (!d)
     return;
@@ -195,6 +195,11 @@ static void sif_platform_cs0_set(int high) {
   } else {
     gpiod_set_raw_value(d, high ? 1 : 0);
   }
+}
+
+int sif_platform_cs0_get(void)
+{
+	return esp_cs0_desc ? gpiod_get_raw_value(esp_cs0_desc) : -1;
 }
 
 static __maybe_unused void sif_platform_cs0_release(void) {
@@ -216,12 +221,12 @@ struct spi_device* sif_platform_new_device(void) {
     printk("esp8089_spi: FAILED to find master\n");
     return NULL;
   }
-#ifdef CONFIG_ESP_HSPI_SLAVE
-  esp_board_spi_devices[0].mode = SPI_MODE_2;
-  printk("esp8089_spi: spi%u mode_bits=0x%x chosen mode=0x%x\n",
-         esp_board_spi_devices[0].bus_num, master->mode_bits,
-         esp_board_spi_devices[0].mode);
-#endif
+  if (hspi_slave) {
+    esp_board_spi_devices[0].mode = SPI_MODE_2;
+    printk("esp8089_spi: spi%u mode_bits=0x%x chosen mode=0x%x\n",
+           esp_board_spi_devices[0].bus_num, master->mode_bits,
+           esp_board_spi_devices[0].mode);
+  }
   esp_ensure_cs0_desc(master);
   spi = spi_new_device( master, esp_board_spi_devices );
   put_device(&master->dev);
@@ -239,7 +244,7 @@ struct spi_device* sif_platform_new_device(void) {
   return spi;
 }
 #else
-static void sif_platform_cs0_set(int high) { (void)high; }
+void sif_platform_cs0_set(int high) { (void)high; }
 static __maybe_unused void sif_platform_cs0_release(void) { }
 #endif
 
@@ -474,3 +479,10 @@ void sif_platform_target_poweron(void) {
 late_initcall(esp_spi_init);
 module_exit(esp_spi_exit);
 
+
+
+int sif_platform_read_irq_pin(void)
+{
+	int gpio = esp_resolve_gpio(esp_interrupt);
+	return gpio_get_value(gpio);
+}
