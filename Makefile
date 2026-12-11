@@ -1,17 +1,5 @@
 MODNAME = esp8089-spi
 
-# Crystal frequency in MHz: 26 (ESP8266 default) or 40 (some ESP8089 boards)
-XTAL ?= 26
-export XTAL
-
-ifeq ($(XTAL),26)
-ccflags-y += -DESP_XTAL_26M=1
-else ifeq ($(XTAL),40)
-ccflags-y += -DESP_XTAL_26M=0
-else
-$(error Unsupported XTAL=$(XTAL). Use XTAL=26 or XTAL=40)
-endif
-
 # By default, we try to compile the modules for the currently running
 # kernel.  But it's the first approximation, as we will re-read the
 # version from the kernel sources.

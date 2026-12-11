@@ -427,9 +427,16 @@ failed:
 	return ret;
 }
 
+static int modparam_crystal_26m = 1;
+module_param_named(crystal_26m, modparam_crystal_26m, int, 0444);
+MODULE_PARM_DESC(crystal_26m, "Crystal frequency (1=26 MHz ESP8266, 0=40 MHz ESP8089).");
+
 void fix_init_data(u8 *init_data_buf, int buf_size)
 {
 	int i;
+
+	if (buf_size > 48 && esp_init_table[0].value < 0)
+		init_data_buf[48] = modparam_crystal_26m ? 1 : 0;
 
 	for (i = 0; i < MAX_FIX_ATTR_NUM; i++) {
 		if (esp_init_table[i].offset > -1 && esp_init_table[i].offset < buf_size && esp_init_table[i].value > -1) {
