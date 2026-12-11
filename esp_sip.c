@@ -1017,6 +1017,18 @@ static int sip_pack_pkt(struct esp_sip *sip, struct sk_buff *skb, int *pm_state)
                         shdr->d_ac = WME_AC_BE;
                         shdr->d_tid = 0;
                 }
+                if (shdr->d_tid < 8 && TID_TO_AC(shdr->d_tid) != shdr->d_ac) {
+                        pr_warn_ratelimited("esp8089: fixup tid=%u ac=%u -> ac=%u (fc=0x%04x)\n",
+                                            shdr->d_tid, shdr->d_ac,
+                                            TID_TO_AC(shdr->d_tid),
+                                            le16_to_cpu(wh->frame_control));
+                        shdr->d_ac = TID_TO_AC(shdr->d_tid);
+                } else if (shdr->d_tid >= 8 && shdr->d_ac != 4) {
+                        pr_warn_ratelimited("esp8089: fixup tid=%u ac=%u -> ac=4 (fc=0x%04x)\n",
+                                            shdr->d_tid, shdr->d_ac,
+                                            le16_to_cpu(wh->frame_control));
+                        shdr->d_ac = 4;
+                }
 
 
                 /* make sure data is start at 4 bytes aligned addr. */
@@ -1417,6 +1429,12 @@ sip_txq_process(struct esp_pub *epub)
 				}
 			}
 		}
+#ifdef HSPI_SLAVE
+                if (tx_len > 0) {
+                        queued_back = true;
+                        break;
+                }
+#endif
                 tx_len += pkt_len;
                 if (tx_len >= SIP_TX_AGGR_BUF_SIZE) {
                         /* do we need to have limitation likemax 8 pkts in a row? */
