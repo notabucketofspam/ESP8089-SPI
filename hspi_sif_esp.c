@@ -278,7 +278,10 @@ static int hspi_wait_rx_credit_locked(struct esp_hspi_glue *glue, int max_polls)
 		if (HSPI_STATUS_MAGIC(st) == HSPI_MAGIC_READY &&
 		    HSPI_STATUS_CREDITS(st) > 0)
 			return 0;
-		usleep_range(50, 120);
+		if (i < 8)
+			udelay(5);
+		else
+			usleep_range(50, 120);
 	}
 	return -ETIMEDOUT;
 }
@@ -316,14 +319,15 @@ static int hspi_send_one_pkt_locked(struct esp_hspi_glue *glue, const u8 *pkt, u
 			if (hspi_read_status_locked(glue, &post_st) == 0 &&
 			    HSPI_STATUS_RX_ACK(post_st) != pre_ack)
 				break;
-			usleep_range(50, 120);
+			if (w < 8)
+				udelay(5);
+			else
+				usleep_range(50, 120);
 		}
 		if (w >= 250)
 			printk(KERN_WARNING "esp8089_spi: WR_BUF off=%u chunk=%u/%u ack=%u->%u (%d)\n",
 			       off, chunk, len, pre_ack, HSPI_STATUS_RX_ACK(post_st), w);
 		off += chunk;
-		if (off < len)
-			udelay(15);
 	}
 	return 0;
 }
@@ -424,7 +428,7 @@ void esp_hspi_dsr(struct esp_spi_ctrl *sctrl)
 {
 	struct esp_hspi_glue *glue;
 	struct esp_pub *epub;
-	int guard = 4;
+	int guard = 32;
 	u32 last_pending = 0;
 
 	if (!sctrl || !sctrl->epub || sctrl->epub->wait_reset)
@@ -512,7 +516,10 @@ int sif_spi_read_nosync(struct esp_pub *epub, unsigned char *buf, int len,
 				    HSPI_STATUS_MAGIC(post_st) == HSPI_MAGIC_READY &&
 				    HSPI_STATUS_TX_LEN(post_st) != prev_rem)
 					break;
-				usleep_range(50, 120);
+				if (w < 8)
+					udelay(5);
+				else
+					usleep_range(50, 120);
 			}
 			if (w >= 250) {
 				printk(KERN_WARNING "esp8089_spi: RD_BUF timeout off=%d/%d prev_rem=%u post_st=0x%08x\n",
