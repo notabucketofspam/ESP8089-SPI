@@ -17,11 +17,10 @@ From the root of `ESP8089-SPI`:
 make -C hspi_patch
 ```
 
-To enable firmware shim debug diagnostics (`-DSHIM_DEBUG=1`):
+Optional build flags:
 
-```bash
-make -C hspi_patch SHIM_DEBUG=1
-```
+- `NO_MODEM_SLEEP=1` *(default)*: Patches `pm_open` (`0x401085b0`) to `ret.n` so autonomous modem-sleep is disabled for flat ~2 ms idle latency on wall-powered Linux SBCs (`SHA256: 41056BBD0A6B97C2D9D63298875D47BF9D217ACCB7BE60729D8B6C44A351140B`). Set `NO_MODEM_SLEEP=0` to keep stock modem-sleep behavior (`SHA256: E08EF334FA947D139E7C7E0F0EA8FBACAC17591F97453D8CFCF75F11BC9342A2`).
+- `SHIM_DEBUG=1`: Enables firmware shim debug diagnostics (`-DSHIM_DEBUG=1`, default `0`).
 
 Clean all intermediate build artifacts (`hspi_patch/build/`):
 
