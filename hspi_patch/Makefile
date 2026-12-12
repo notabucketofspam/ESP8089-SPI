@@ -9,6 +9,11 @@ CC            := $(TOOLCHAIN_DIR)/xtensa-lx106-elf-gcc
 SIZE          := $(TOOLCHAIN_DIR)/xtensa-lx106-elf-size
 PYTHON        ?= python3
 SHIM_DEBUG    ?= 0
+NO_MODEM_SLEEP ?= 1
+
+ifeq ($(NO_MODEM_SLEEP),1)
+PATCH_FLAGS += --no-modem-sleep
+endif
 
 CFLAGS := -Os -mno-longcalls -mno-serialize-volatile -mtext-section-literals \
           -fno-builtin -fno-common -fno-jump-tables -fno-strict-aliasing -std=gnu99 -Wall -Wextra
@@ -41,7 +46,8 @@ $(BUILD_DIR)/eagle_fw2_patched.elf $(BUILD_DIR)/eagle_fw2_patched.bin: $(BUILD_D
 		--stock-elf ../eagle_fw2.h \
 		--shim-elf $(BUILD_DIR)/hspi_shim.elf \
 		--out-elf $(BUILD_DIR)/eagle_fw2_patched.elf \
-		--out-bin $(BUILD_DIR)/eagle_fw2_patched.bin
+		--out-bin $(BUILD_DIR)/eagle_fw2_patched.bin \
+		$(PATCH_FLAGS)
 
 $(BUILD_DIR)/boot_stub_code.o: $(BOOT_DIR)/boot_stub.c ../esp_init_data.h | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@

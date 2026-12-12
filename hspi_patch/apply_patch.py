@@ -318,6 +318,8 @@ def main():
     ap.add_argument("--esptool", default="C:/msys64/opt/ESP8266_RTOS_SDK/components/esptool_py/esptool/esptool.py")
     ap.add_argument("--trampoline-sip-tx", action="store_true",
                     help="Also overwrite 0x40100988 entry with 14-byte trampoline (in addition to 0x40100910 ptr)")
+    ap.add_argument("--no-modem-sleep", action="store_true",
+                    help="Patch pm_open (0x401085b0) to ret.n to disable autonomous modem-sleep")
     args = ap.parse_args()
 
     entry, e_flags, stock_segs = parse_stock_fw2(args.stock_elf)
@@ -410,6 +412,13 @@ def main():
     # 5. sip_reclaim_tx_data_pkt (0x400052c0 -> shim_sip_reclaim) via literal @ 0x40100984
     patch_u32(iram_buf, STOCK_IRAM_START, 0x40100984, 0x400052C0, addr_sip_reclaim, "sip_reclaim_lit")
     patch_u32(iram_buf, STOCK_IRAM_START, 0x40100BCC, 0x40005180, addr_sip_alloc_evt, "sip_alloc_evt_lit")
+    if args.no_modem_sleep:
+        patch_bytes(
+            iram_buf, STOCK_IRAM_START, 0x401085B0,
+            bytes.fromhex("12c1f0"),
+            bytes.fromhex("0df000"),
+            "pm_open_disable",
+        )
 
     # Collect output ELF sections
     out_sections = [
