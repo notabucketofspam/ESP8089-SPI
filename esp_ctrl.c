@@ -589,8 +589,17 @@ int sip_send_ps_config(struct esp_pub *epub, struct esp_ps *ps)
 
         pscmd->dtim_period = ps->dtim_period;
         pscmd->max_sleep_period = ps->max_sleep_period;
+        pscmd->on = ps->nulldata_pm_on ? 1 : 0;
+        pscmd->resv = 0;
 
         return sip_cmd_enqueue(epub->sip, skb, ENQUEUE_PRIOR_TAIL);
+}
+
+void esp_ps_config(struct esp_pub *epub, struct esp_ps *ps, bool on)
+{
+        ps->nulldata_pm_on = on;
+        atomic_set(&ps->state, on ? ESP_PM_ON : ESP_PM_OFF);
+        sip_send_ps_config(epub, ps);
 }
 
 void sip_scandone_process(struct esp_sip *sip, struct sip_evt_scan_report *scan_report)
