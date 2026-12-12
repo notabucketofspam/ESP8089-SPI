@@ -9,7 +9,7 @@ This kernel module now supports two modes:
 - **Classic Mode**: upload the ESP firmware over SPI from the host.
   - More-or-less how the original driver was designed.
 - **HSPI Mode**: the ESP firmware is stored in the onboard SPI flash.
-  - This may be better articulated in [the readme_hspi.md document](./readme_hspi.md).
+  - This may be better articulated in [the readme_hspi.md document](readme_hspi.md).
 
 ## Hardware
 
