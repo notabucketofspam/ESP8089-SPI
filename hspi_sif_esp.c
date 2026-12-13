@@ -288,6 +288,11 @@ static int hspi_wait_rx_credit_locked(struct esp_hspi_glue *glue, int max_polls)
 		else
 			usleep_range(50, 120);
 	}
+	pr_warn_ratelimited("esp8089_spi: cred==0 stall st=0x%08x magic=0x%02x cred=%u pending=%u tx_credits=%d\n",
+			    st, HSPI_STATUS_MAGIC(st), HSPI_STATUS_CREDITS(st),
+			    HSPI_STATUS_TX_LEN(st),
+			    (glue->epub && glue->epub->sip) ?
+			    atomic_read(&glue->epub->sip->tx_credits) : -1);
 	return -ETIMEDOUT;
 }
 
@@ -332,8 +337,13 @@ static int hspi_send_one_pkt_locked(struct esp_hspi_glue *glue, const u8 *pkt, u
 				usleep_range(50, 120);
 		}
 		if (w >= 250)
-			printk(KERN_WARNING "esp8089_spi: WR_BUF off=%u chunk=%u/%u ack=%u->%u (%d)\n",
-			       off, chunk, len, pre_ack, HSPI_STATUS_RX_ACK(post_st), w);
+			pr_warn_ratelimited("esp8089_spi: WR_BUF timeout off=%u chunk=%u/%u ack=%u->%u st=0x%08x magic=0x%02x cred=%u pending=%u tx_credits=%d\n",
+					    off, chunk, len, pre_ack, HSPI_STATUS_RX_ACK(post_st),
+					    post_st, HSPI_STATUS_MAGIC(post_st),
+					    HSPI_STATUS_CREDITS(post_st),
+					    HSPI_STATUS_TX_LEN(post_st),
+					    (glue->epub && glue->epub->sip) ?
+					    atomic_read(&glue->epub->sip->tx_credits) : -1);
 		off += chunk;
 	}
 	return 0;
@@ -541,8 +551,11 @@ int hspi_sif_spi_read_nosync(struct esp_pub *epub, unsigned char *buf, int len,
 					usleep_range(50, 120);
 			}
 			if (w >= 250) {
-				printk(KERN_WARNING "esp8089_spi: RD_BUF timeout off=%d/%d prev_rem=%u post_st=0x%08x\n",
-				       off, len, prev_rem, post_st);
+				pr_warn_ratelimited("esp8089_spi: RD_BUF timeout off=%d/%d prev_rem=%u st=0x%08x magic=0x%02x cred=%u pending=%u\n",
+						    off, len, prev_rem, post_st,
+						    HSPI_STATUS_MAGIC(post_st),
+						    HSPI_STATUS_CREDITS(post_st),
+						    HSPI_STATUS_TX_LEN(post_st));
 				return -ETIMEDOUT;
 			}
 		}
@@ -580,9 +593,8 @@ int hspi_sif_spi_write_nosync(struct esp_pub *epub, unsigned char *buf, int len,
 			break;
 		if (pkt_len < 12 || pkt_len > HSPI_MAX_PKT_BYTES ||
 		    (u32)off + pkt_len > (u32)len) {
-			esp_dbg(ESP_DBG_ERROR,
-				"esp8089_spi: bad SIP write frame off=%d pkt_len=%u tot=%d\n",
-				off, pkt_len, len);
+			pr_warn_ratelimited("esp8089_spi: bad SIP write frame off=%d pkt_len=%u tot=%d\n",
+					    off, pkt_len, len);
 			return -EINVAL;
 		}
 		ret = hspi_send_one_pkt_locked(glue, buf + off, pkt_len);
