@@ -1889,8 +1889,12 @@ esp_tx_work(struct work_struct *work)
 {
         struct esp_pub *epub = container_of(work, struct esp_pub, tx_work);
 
+        if (!epub || !epub->sip || atomic_read(&epub->sip->state) == SIP_STOP)
+                return;
+
         mutex_lock(&epub->tx_mtx);
-        sip_txq_process(epub);
+        if (epub->sip && atomic_read(&epub->sip->state) != SIP_STOP)
+                sip_txq_process(epub);
         mutex_unlock(&epub->tx_mtx);
 }
 
