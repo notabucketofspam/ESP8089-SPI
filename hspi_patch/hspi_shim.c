@@ -189,15 +189,18 @@ static void IRAM_SHIM shim_rx_task(void *evt)
     (void)evt;
     shim_state_t *s = (shim_state_t *)LOAD_PTR(&g_shim);
     if ((s->rx_buf[0] & 0x0fu) == 0u) {
-        if (*(const uint8_t *)&s->rx_buf[1] == 0x1bu) {
+        uint8_t cid = *(const uint8_t *)&s->rx_buf[1];
+        if (cid == 0x1bu) {
             s->pending_credits = 0x810u;
             shim_sip_send(shim_sip_alloc_evt(0u, 5u), (void *)0);
         } else {
+            if (cid == 11u) {
+                s->tx_pool_busy = 0u;
+            }
             fw2_sip_rx_ctrl_dispatch(&s->rx_desc);
         }
     } else {
-        uint32_t bit = 1u;
-        for (uint32_t base = SHIM_TX_POOL_ADDR; bit < 16u; bit <<= 1, base += SHIM_TX_SLOT_STRIDE) {
+        for (uint32_t bit = 1u, base = SHIM_TX_POOL_ADDR; bit < 16u; bit <<= 1, base += SHIM_TX_SLOT_STRIDE) {
             if (!(s->tx_pool_busy & bit)) {
                 s->tx_pool_busy |= bit;
                 shim_lldesc_t *td = (shim_lldesc_t *)base;
@@ -205,13 +208,9 @@ static void IRAM_SHIM shim_rx_task(void *evt)
                 rom_memcpy(tbuf, s->rx_buf, s->rx_target);
                 td->word0 = s->rx_desc.word0;
                 td->buf = tbuf;
-                td->next = (shim_lldesc_t *)0;
                 fw2_sip_tx_cb(td, td);
                 break;
             }
-        }
-        if (bit == 16u) {
-            return;
         }
     }
     uint32_t ps = irq_save();
