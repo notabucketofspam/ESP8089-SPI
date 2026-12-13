@@ -80,7 +80,6 @@ typedef struct lldesc_s {
 
 typedef struct {
     shim_lldesc_t rx_desc;
-    shim_lldesc_t evt_desc;
     uint32_t      tx_head;
     uint32_t      tx_tail;
     uint32_t      rx_off;
@@ -93,6 +92,7 @@ typedef struct {
     uint32_t      evt_seq;
     uint32_t      pending_credits;
     uint32_t      tx_pool_busy;
+    shim_lldesc_t evt_desc;
     uint32_t      hb_timer[6];
     uint32_t      evt_buf[16]; /* 64 B event staging buffer */
     uint32_t      rx_buf[SHIM_MAX_WORDS];
@@ -188,10 +188,14 @@ static void IRAM_SHIM shim_rx_task(void *evt)
     (void)evt;
     shim_state_t *s = (shim_state_t *)LOAD_PTR(&g_shim);
     if ((s->rx_buf[0] & 0x0fu) == 0u) {
-        if (*(const uint8_t *)&s->rx_buf[1] == 0x1bu) {
+        uint32_t cid = *(const uint8_t *)&s->rx_buf[1];
+        if (cid == 0x1bu) {
             s->pending_credits = 0x810u;
             shim_sip_send(shim_sip_alloc_evt(0u, 5u), (void *)0);
         } else {
+            if (cid == 11u) {
+                s->tx_pool_busy = 0u;
+            }
             fw2_sip_rx_ctrl_dispatch(&s->rx_desc);
         }
     } else {
