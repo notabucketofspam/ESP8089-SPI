@@ -430,7 +430,9 @@ static bool sip_rx_pkt_process(struct esp_sip * sip, struct sk_buff *skb)
 #if (LINUX_VERSION_CODE < KERNEL_VERSION(2, 6, 35))
 			sip_check_skb_alignment(rskb);
 #endif /* !NEW_KERNEL */
-			if (likely(atomic_read(&sip->epub->wl.off) == 0)) {
+			if (likely(atomic_read(&sip->epub->wl.off) == 0) &&
+			    atomic_read(&sip->state) == SIP_RUN &&
+			    test_bit(ESP_WL_FLAG_HW_REGISTERED, &sip->epub->wl.flags)) {
 #ifndef RX_SENDUP_SYNC
 				skb_queue_tail(&sip->epub->rxq, rskb);
 				trigger_rxq = true;
@@ -1370,13 +1372,17 @@ void
 sip_txq_process(struct esp_pub *epub)
 {
         struct sk_buff *skb;
-        struct esp_sip *sip = epub->sip;
+        struct esp_sip *sip;
         u32 pkt_len = 0, tx_len = 0;
 	int blknum = 0;
         bool queued_back = false;
         bool out_of_credits = false;
         struct ieee80211_tx_info *itx_info;
         int pm_state = 0;
+
+        if (!epub || !epub->sip || atomic_read(&epub->sip->state) == SIP_STOP)
+                return;
+        sip = epub->sip;
 	
         while ((skb = skb_dequeue(&epub->txq))) {
 
@@ -2033,7 +2039,7 @@ void sip_detach(struct esp_sip *sip)
                         sip->rawbuf = NULL;
                 }
 
-                if (prev_state == SIP_SEND_INIT) {
+                if (prev_state == SIP_SEND_INIT || prev_state == SIP_WAIT_BOOTUP) {
                         if (sip->rx_process_work.func)
                                 cancel_work_sync(&sip->rx_process_work);
                         skb_queue_purge(&sip->rxq);
@@ -2042,6 +2048,10 @@ void sip_detach(struct esp_sip *sip)
                                 cancel_work_sync(&sip->epub->sendup_work);
                         skb_queue_purge(&sip->epub->rxq);
                 }
+                if (sip->epub->tx_work.func)
+                        cancel_work_sync(&sip->epub->tx_work);
+                skb_queue_purge(&sip->epub->txq);
+                skb_queue_purge(&sip->epub->txdoneq);
 
 #ifdef ESP_NO_MAC80211
                 unregister_netdev(sip->epub->net_dev);
@@ -2076,8 +2086,19 @@ void sip_detach(struct esp_sip *sip)
                 }
 #endif
                 esp_dbg(ESP_DBG_ERROR, "%s wrong state %d\n", __func__, prev_state);
+                atomic_set(&sip->state, SIP_STOP);
+                if (sip->rx_process_work.func)
+                        cancel_work_sync(&sip->rx_process_work);
+                if (sip->epub) {
+                        if (sip->epub->sendup_work.func)
+                                cancel_work_sync(&sip->epub->sendup_work);
+                        if (sip->epub->tx_work.func)
+                                cancel_work_sync(&sip->epub->tx_work);
+                }
         }
 
+        if (sip->epub)
+                sip->epub->sip = NULL;
         kfree(sip);
 }
 
