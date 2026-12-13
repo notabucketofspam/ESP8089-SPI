@@ -344,8 +344,10 @@ void DEAD_ISR_SHIM shim_sip_reclaim(void *head_ptr, void *tail_ptr, int count)
         return;
     }
     shim_state_t *s = (shim_state_t *)LOAD_PTR(&g_shim);
-    do {
+    for (;;) {
         s->tx_pool_busy &= ~(1u << (((uint32_t)c >> 11) & 3u));
+        if (c == (shim_lldesc_t *)tail_ptr || !c->next)
+            break;
         c = c->next;
-    } while (c);
+    }
 }
