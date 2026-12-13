@@ -581,6 +581,7 @@ static int esp_op_config(struct ieee80211_hw *hw, struct ieee80211_conf *conf)
 #endif
 
 
+#if 0
 	if (changed & IEEE80211_CONF_CHANGE_PS) {
 		struct esp_ps *ps = &epub->ps;
 
@@ -588,6 +589,7 @@ static int esp_op_config(struct ieee80211_hw *hw, struct ieee80211_conf *conf)
 		ps->max_sleep_period = 1;
 		esp_ps_config(epub, ps, !!(hw->conf.flags & IEEE80211_CONF_PS));
 	}
+#endif
     return 0;
 }
 
