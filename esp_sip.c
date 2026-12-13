@@ -1987,11 +1987,13 @@ void sip_detach(struct esp_sip *sip)
 
                 /* disable irq here */
                 sif_disable_irq(sip->epub);
-                cancel_work_sync(&sip->rx_process_work);
+                if (sip->rx_process_work.func)
+                        cancel_work_sync(&sip->rx_process_work);
 
                 skb_queue_purge(&sip->rxq);
 		mutex_destroy(&sip->rx_mtx);
-                cancel_work_sync(&sip->epub->sendup_work);
+                if (sip->epub->sendup_work.func)
+                        cancel_work_sync(&sip->epub->sendup_work);
                 skb_queue_purge(&sip->epub->rxq);
 
 #ifdef ESP_NO_MAC80211
@@ -2004,7 +2006,8 @@ void sip_detach(struct esp_sip *sip)
 #endif
 
                 /* cancel all worker/timer */
-                cancel_work_sync(&sip->epub->tx_work);
+                if (sip->epub->tx_work.func)
+                        cancel_work_sync(&sip->epub->tx_work);
                 skb_queue_purge(&sip->epub->txq);
                 skb_queue_purge(&sip->epub->txdoneq);
 
@@ -2031,10 +2034,12 @@ void sip_detach(struct esp_sip *sip)
                 }
 
                 if (prev_state == SIP_SEND_INIT) {
-                        cancel_work_sync(&sip->rx_process_work);
+                        if (sip->rx_process_work.func)
+                                cancel_work_sync(&sip->rx_process_work);
                         skb_queue_purge(&sip->rxq);
 			mutex_destroy(&sip->rx_mtx);
-                        cancel_work_sync(&sip->epub->sendup_work);
+                        if (sip->epub->sendup_work.func)
+                                cancel_work_sync(&sip->epub->sendup_work);
                         skb_queue_purge(&sip->epub->rxq);
                 }
 
