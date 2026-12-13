@@ -196,7 +196,8 @@ static void IRAM_SHIM shim_rx_task(void *evt)
             fw2_sip_rx_ctrl_dispatch(&s->rx_desc);
         }
     } else {
-        for (uint32_t bit = 1u, base = SHIM_TX_POOL_ADDR; bit < 16u; bit <<= 1, base += SHIM_TX_SLOT_STRIDE) {
+        uint32_t bit = 1u;
+        for (uint32_t base = SHIM_TX_POOL_ADDR; bit < 16u; bit <<= 1, base += SHIM_TX_SLOT_STRIDE) {
             if (!(s->tx_pool_busy & bit)) {
                 s->tx_pool_busy |= bit;
                 shim_lldesc_t *td = (shim_lldesc_t *)base;
@@ -208,6 +209,9 @@ static void IRAM_SHIM shim_rx_task(void *evt)
                 fw2_sip_tx_cb(td, td);
                 break;
             }
+        }
+        if (bit == 16u) {
+            return;
         }
     }
     uint32_t ps = irq_save();
