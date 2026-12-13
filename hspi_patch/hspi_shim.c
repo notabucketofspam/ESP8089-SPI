@@ -102,9 +102,10 @@ static shim_state_t g_shim;
 
 static DEAD_ISR_SHIM NOINLINE void copy16_words(volatile uint32_t *dst, const volatile uint32_t *src)
 {
-    for (uint32_t i = 0; i < 16u; i++) {
-        dst[i] = src[i];
-    }
+    uint32_t i = 16u;
+    do {
+        *dst++ = *src++;
+    } while (--i);
 }
 
 static IRAM_SHIM NOINLINE void shim_sync_hw(shim_state_t *s)
@@ -188,10 +189,14 @@ static void IRAM_SHIM shim_rx_task(void *evt)
     (void)evt;
     shim_state_t *s = (shim_state_t *)LOAD_PTR(&g_shim);
     if ((s->rx_buf[0] & 0x0fu) == 0u) {
-        if (*(const uint8_t *)&s->rx_buf[1] == 0x1bu) {
+        uint8_t cid = *(const uint8_t *)&s->rx_buf[1];
+        if (cid == 0x1bu) {
             s->pending_credits = 0x810u;
             shim_sip_send(shim_sip_alloc_evt(0u, 5u), (void *)0);
         } else {
+            if (cid == 11u) {
+                s->tx_pool_busy = 0u;
+            }
             fw2_sip_rx_ctrl_dispatch(&s->rx_desc);
         }
     } else {
@@ -203,7 +208,6 @@ static void IRAM_SHIM shim_rx_task(void *evt)
                 rom_memcpy(tbuf, s->rx_buf, s->rx_target);
                 td->word0 = s->rx_desc.word0;
                 td->buf = tbuf;
-                td->next = (shim_lldesc_t *)0;
                 fw2_sip_tx_cb(td, td);
                 break;
             }
@@ -273,7 +277,6 @@ void *DEAD_ISR_SHIM shim_sip_alloc_evt(uint32_t body_len, uint32_t evt_id)
     uint32_t total = 12u + body_len;
     s->evt_desc.word0 = total | (total << 12) | (1u << 30);
     s->evt_desc.buf = (uint8_t *)s->evt_buf;
-    s->evt_desc.next = (shim_lldesc_t *)0;
     s->evt_buf[0] = ((evt_id & 0xffu) << 8) | (total << 16);
     s->evt_buf[2] = 0u;
     return &s->evt_desc;
@@ -338,11 +341,16 @@ void IRAM_SHIM shim_sip_send(void *head_ptr, void *tail_ptr)
 /* Hook 4b: Reclaims HSPI RX slot when WDEV finishes TX (0x400052c0 via 0x40100984) */
 void DEAD_ISR_SHIM shim_sip_reclaim(void *head_ptr, void *tail_ptr, int count)
 {
-    shim_state_t *s = (shim_state_t *)LOAD_PTR(&g_shim);
-    uint32_t off = (uint32_t)head_ptr - SHIM_TX_POOL_ADDR;
-    if (off < SHIM_TX_POOL_SLOTS * SHIM_TX_SLOT_STRIDE) {
-        s->tx_pool_busy &= ~(1u << (off >> 11));
+    shim_lldesc_t *c = (shim_lldesc_t *)head_ptr;
+    if (((uint32_t)c >> 13) != (SHIM_TX_POOL_ADDR >> 13)) {
+        rom_sip_reclaim_tx(head_ptr, tail_ptr, count);
         return;
     }
-    rom_sip_reclaim_tx(head_ptr, tail_ptr, count);
+    shim_state_t *s = (shim_state_t *)LOAD_PTR(&g_shim);
+    for (;;) {
+        s->tx_pool_busy &= ~(1u << (((uint32_t)c >> 11) & 3u));
+        if (c == (shim_lldesc_t *)tail_ptr || !c->next)
+            break;
+        c = c->next;
+    }
 }
