@@ -1481,6 +1481,11 @@ sip_txq_process(struct esp_pub *epub)
 
                 /* skb pending, do async process again */
                 sip_trigger_txq_process(sip);
+        } else if (out_of_credits) {
+                pr_warn_ratelimited("esp8089_spi: sip_txq_process out of credits (tx_credits=%d credit_status=%d blknum=%d txq_len=%u)\n",
+                                    atomic_read(&sip->tx_credits),
+                                    atomic_read(&sip->credit_status),
+                                    blknum, skb_queue_len(&epub->txq));
         }
 }
 
